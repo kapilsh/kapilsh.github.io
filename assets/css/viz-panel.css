@@ -2,7 +2,7 @@
  * Shared look for the embedded visualizers in _tabs/.
  *
  * These widgets are the same kind of thing as the standalone apps (shardlock,
- * perfessor, cuda-quiz, nano-shards, oomscope), so they use the same palette:
+ * perfessor, cuda-quiz, nano-shards, memory_viz), so they use the same palette:
  * near-black ground, NVIDIA green, one accent per data role. They are deliberately
  * dark in both site themes -- a visualizer is a self-contained instrument panel
  * sitting in the page, the way a code block is, and having it flip to a light
