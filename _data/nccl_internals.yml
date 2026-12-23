@@ -6,3 +6,5 @@
   title: "Rings, Trees, and Pairs"
 - slug: nccl-internals-3-inside-the-node-nvlink-nvswitch
   title: "NVLink and NVSwitch Inside the Node"
+- slug: nccl-internals-4-how-nccl-chooses
+  title: "How NCCL Chooses an Algorithm"
