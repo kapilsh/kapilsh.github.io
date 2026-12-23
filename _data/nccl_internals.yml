@@ -4,3 +4,5 @@
   title: "What Collectives Do and What They Cost"
 - slug: nccl-internals-2-rings-trees-and-pairs
   title: "Rings, Trees, and Pairs"
+- slug: nccl-internals-3-inside-the-node-nvlink-nvswitch
+  title: "NVLink and NVSwitch Inside the Node"
