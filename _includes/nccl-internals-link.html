@@ -1,0 +1,19 @@
+{%- comment -%}
+  A link to another part of the "NCCL Internals" series. If that part is not live yet, nothing
+  appears, so a part never names a later part before that part is published.
+  part: number. anchor: heading id, optional. text: link text.
+  before, after: text around the link, shown only with the link.
+  plain=true: show the text without a link while the part is not live.
+  nolink=true: text only, for SVG. url=true: only the URL, for attributes.
+{%- endcomment -%}
+{%- assign idx = include.part | minus: 1 -%}
+{%- assign item = site.data.nccl_internals[idx] -%}
+{%- assign post = nil -%}
+{%- if item -%}{%- assign post = site.posts | where: 'slug', item.slug | first -%}{%- endif -%}
+{%- if include.url -%}{%- if post -%}{{ post.url | relative_url }}{%- endif -%}
+{%- elsif post -%}{{ include.before }}
+{%- if include.nolink -%}{{ include.text }}
+{%- else -%}<a href="{{ post.url | relative_url }}{% if include.anchor %}#{{ include.anchor }}{% endif %}">{{ include.text }}</a>
+{%- endif -%}{{ include.after }}
+{%- elsif include.plain -%}{{ include.text }}
+{%- endif -%}

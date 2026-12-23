@@ -1,0 +1,29 @@
+<!--
+  Top of each part of the "NCCL Internals" series: the stylesheet, the arrow heads that the
+  figures share, and, from part 2 on, the list of the parts up to this one. Use: {% raw %}{% include nccl-internals.html part=1 %}{% endraw %}
+-->
+<link rel="stylesheet" href="{{ '/assets/css/nccl-internals.css' | relative_url }}">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker>
+<marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-a"/></marker>
+<marker id="arh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-h"/></marker>
+<marker id="ard" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-d"/></marker>
+<marker id="arc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-c"/></marker>
+<marker id="arm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-m"/></marker>
+<marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-w"/></marker>
+</defs></svg>
+{% if include.part > 1 %}
+<div class="gs-box">
+<p>NCCL Internals, part {{ include.part }}</p>
+<ol>
+{%- for item in site.data.nccl_internals limit: include.part %}
+{%- assign post = site.posts | where: 'slug', item.slug | first %}
+{%- if forloop.index == include.part or post == nil %}
+<li><strong>{{ item.title }}</strong></li>
+{%- else %}
+<li><a href="{{ post.url | relative_url }}">{{ item.title }}</a></li>
+{%- endif %}
+{%- endfor %}
+</ol>
+</div>
+{% endif %}

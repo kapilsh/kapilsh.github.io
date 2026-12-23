@@ -1,0 +1,4 @@
+# The "NCCL Internals" series, in reading order. Each part adds its own entry.
+# _includes/nccl-internals.html makes the box at the top of each part from this list.
+- slug: nccl-internals-1-what-collectives-do
+  title: "What Collectives Do and What They Cost"
