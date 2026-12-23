@@ -12,3 +12,5 @@
   title: "RDMA from First Principles"
 - slug: nccl-internals-6-who-operates-the-nic
   title: "Who Operates the NIC: a CPU Proxy or the GPU"
+- slug: nccl-internals-7-beyond-nccl-mscclpp-uccl
+  title: "Beyond NCCL: MSCCL++ and UCCL"
