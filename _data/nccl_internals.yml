@@ -10,3 +10,5 @@
   title: "How NCCL Chooses an Algorithm"
 - slug: nccl-internals-5-rdma-from-first-principles
   title: "RDMA from First Principles"
+- slug: nccl-internals-6-who-operates-the-nic
+  title: "Who Operates the NIC: a CPU Proxy or the GPU"
