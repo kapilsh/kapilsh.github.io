@@ -2,3 +2,5 @@
 # _includes/nccl-internals.html makes the box at the top of each part from this list.
 - slug: nccl-internals-1-what-collectives-do
   title: "What Collectives Do and What They Cost"
+- slug: nccl-internals-2-rings-trees-and-pairs
+  title: "Rings, Trees, and Pairs"
