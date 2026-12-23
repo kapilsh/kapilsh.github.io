@@ -14,3 +14,5 @@
   title: "Who Operates the NIC: a CPU Proxy or the GPU"
 - slug: nccl-internals-7-beyond-nccl-mscclpp-uccl
   title: "Beyond NCCL: MSCCL++ and UCCL"
+- slug: nccl-internals-8-hierarchical-collectives
+  title: "Hierarchical Collectives"
