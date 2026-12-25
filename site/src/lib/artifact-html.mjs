@@ -134,7 +134,7 @@ export function transformArtifact(html) {
   const figures = body.querySelectorAll('svg[viewBox], canvas, figure').length;
   return {
     header, toc, words, figures, bodyAttrs, bodyClass,
-    css: scopeCss(css) + `\n${ROOT} .artifact-legacy-bar{display:none!important}\n/* the post header replaces the hero's title block; drop the space it left */\n${ROOT} .hero, ${ROOT} main, ${ROOT} .artifact-unshell{padding-top:0!important;margin-top:0!important}\n${ROOT} .artifact-unshell{display:block!important;max-width:none!important;margin-inline:0!important;padding-inline:0!important;grid-template-columns:none!important}`,
+    css: scopeCss(css) + `\n${ROOT} .artifact-legacy-bar{display:none!important}\n/* the post header replaces the hero's title block; drop the space it left */\n${ROOT} .hero, ${ROOT} main, ${ROOT} .artifact-unshell{padding-top:0!important;margin-top:0!important}\n${ROOT} main, ${ROOT} .artifact-unshell{padding-bottom:0!important}\n${ROOT} .artifact-unshell{display:block!important;max-width:none!important;margin-inline:0!important;padding-inline:0!important;grid-template-columns:none!important}`,
     html: body.innerHTML,
     bodyText: text(plain),
   };
