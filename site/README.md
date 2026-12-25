@@ -10,6 +10,11 @@ npm run build        # → dist/
 npm run check:urls   # new build vs. old site's url-manifest.json
 ```
 
+Test in **both** `npm run dev` and `npm run build` — the dev compiler is stricter in places
+(e.g. a literal `<script>` inside a frontmatter comment breaks dev but not build).
+In dev, URLs without a trailing slash 404 by design (`trailingSlash: 'always'`);
+GitHub Pages 301s them to the slash form in production.
+
 ## Layout
 
 | Path | What |

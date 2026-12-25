@@ -1,6 +1,8 @@
 ---
 // emgithub.com code embed. Its script uses document.write, so it must stay a
-// classic inline <script> where it appears (is:inline stops Astro hoisting it).
+// classic inline script tag where it appears (is:inline stops Astro hoisting it).
+// Don't write a literal script tag in these comments: Astro's dev compiler
+// treats it as real markup.
 interface Props { src: string }
 const { src } = Astro.props;
 ---
