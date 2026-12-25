@@ -1,0 +1,33 @@
+---
+// Shared by posts and artifacts: categories, tags, licence, share buttons.
+import { ICONS } from '../chrome/icons.mjs';
+interface Link { label: string; href?: string }
+interface Props { title: string; url: string; categories?: Link[]; tags?: Link[] }
+const { title, url, categories = [], tags = [] } = Astro.props;
+const share = [
+  { label: 'Share on X', icon: 'x', href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}` },
+  { label: 'Share on LinkedIn', icon: 'linkedin', href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}` },
+];
+---
+<footer class="post-foot">
+  <div class="post-tax">
+    {categories.length > 0 && (
+      <div class="tax-row"><Fragment set:html={ICONS.folder} />
+        <span>{categories.map((c, i) => <>{i > 0 && ', '}{c.href ? <a href={c.href}>{c.label}</a> : c.label}</>)}</span>
+      </div>
+    )}
+    {tags.length > 0 && (
+      <div class="tax-row"><Fragment set:html={ICONS.tag} />
+        <span class="tag-cloud">{tags.map((t) => t.href ? <a class="tag" href={t.href}>{t.label}</a> : <span class="tag">{t.label}</span>)}</span>
+      </div>
+    )}
+  </div>
+  <div class="post-share">
+    <span class="license">This post is licensed under <a href="https://creativecommons.org/licenses/by/4.0/" rel="license">CC BY 4.0</a> by the author.</span>
+    <span class="share">
+      <span class="share-label">Share</span>
+      {share.map((s) => <a class="share-btn" href={s.href} target="_blank" rel="noopener noreferrer" aria-label={s.label} title={s.label}><Fragment set:html={ICONS[s.icon]} /></a>)}
+      <button type="button" class="share-btn" data-copy-link aria-label="Copy link" title="Copy link"><Fragment set:html={ICONS.link} /><Fragment set:html={ICONS.check} /></button>
+    </span>
+  </div>
+</footer>

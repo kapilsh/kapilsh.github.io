@@ -2,5 +2,11 @@
   "title": "PyTorch Allocator Map",
   "kind": "Reference · PyTorch",
   "description": "A reference map of the PyTorch CUDA memory allocator: block states, pool kinds, segment lifecycle, and the caching allocator's internal bookkeeping — annotated for navigating real allocator traces.",
-  "tags": ["PyTorch", "CUDA", "Memory"]
+  "tags": [
+    "PyTorch",
+    "CUDA",
+    "Memory"
+  ],
+  "date": "2026-11-13T06:32:59-08:00",
+  "updated": "2026-11-13T07:13:25-08:00"
 }

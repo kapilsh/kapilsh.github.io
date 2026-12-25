@@ -1,0 +1,20 @@
+{
+  "title": "OS Fundamentals for AI Systems",
+  "kind": "Notes · OS",
+  "description": "Four interactive modules on the host side of distributed training: machine anatomy, virtual memory, CPU scheduling, and I/O + networking + containers. Each module has interactive steppers, a drill you run on real hardware, and a self-check.",
+  "tags": [
+    "OS",
+    "Systems",
+    "Distributed Training",
+    "CUDA"
+  ],
+  "pages": [
+    "index.html",
+    "m1-machine.html",
+    "m2-virtual-memory.html",
+    "m3-cpu-scheduling.html",
+    "m4-io-net-containers.html"
+  ],
+  "date": "2026-11-13T06:38:27-08:00",
+  "updated": "2026-11-13T07:13:25-08:00"
+}

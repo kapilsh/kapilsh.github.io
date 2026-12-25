@@ -69,24 +69,30 @@
 
   // ── contents scroll-spy ──────────────────────────────────────────────
   var tocLinks = document.querySelectorAll('[data-toc] a[href^="#"]');
-  if (tocLinks.length && 'IntersectionObserver' in window) {
-    var map = {}, visible = new Set();
+  // The current section is the last target whose top has scrolled past a line
+  // just under the topbar. Works for heading targets (posts) and whole
+  // <section> targets (artifacts) alike.
+  if (tocLinks.length) {
+    var map = {};
     tocLinks.forEach(function (a) { var id = decodeURIComponent(a.hash.slice(1)); (map[id] = map[id] || []).push(a); });
     var heads = Object.keys(map).map(function (id) { return document.getElementById(id); }).filter(Boolean);
-    var current = null;
+    var current = null, ticking = false;
     function mark(id) {
       if (id === current) return; current = id;
       tocLinks.forEach(function (a) { a.removeAttribute('aria-current'); });
-      (map[id] || []).forEach(function (a) { a.setAttribute('aria-current', 'true'); var box = a.closest('.toc-scroll'); if (box) { var r = a.offsetTop - box.clientHeight / 2; box.scrollTo({ top: r }); } });
+      (map[id] || []).forEach(function (a) { a.setAttribute('aria-current', 'true'); var box = a.closest('.toc-scroll'); if (box) box.scrollTo({ top: a.offsetTop - box.clientHeight / 2 }); });
     }
-    var io = new IntersectionObserver(function (es) {
-      es.forEach(function (e) { e.isIntersecting ? visible.add(e.target) : visible.delete(e.target); });
-      var first = heads.find(function (h) { return visible.has(h); });
-      if (first) return mark(first.id);
-      var above = heads.filter(function (h) { return h.getBoundingClientRect().top < 120; }).pop();
-      if (above) mark(above.id);
-    }, { rootMargin: '-70px 0px -60% 0px' });
-    heads.forEach(function (h) { io.observe(h); });
+    function spy() {
+      ticking = false;
+      var line = (parseFloat(getComputedStyle(root).getPropertyValue('--ks-top-h')) || 60) + 90;
+      var cur = null;
+      for (var i = 0; i < heads.length; i++) { if (heads[i].getBoundingClientRect().top <= line) cur = heads[i]; else break; }
+      if (innerHeight + scrollY >= document.documentElement.scrollHeight - 4) cur = heads[heads.length - 1]; // bottom of page
+      if (cur) mark(cur.id); else { current = null; tocLinks.forEach(function (a) { a.removeAttribute('aria-current'); }); }
+    }
+    addEventListener('scroll', function () { if (!ticking) { ticking = true; requestAnimationFrame(spy); } }, { passive: true });
+    addEventListener('resize', spy);
+    spy();
   }
 
   // ── search ───────────────────────────────────────────────────────────

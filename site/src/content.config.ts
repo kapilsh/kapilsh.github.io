@@ -37,6 +37,8 @@ const artifacts = defineCollection({
     description: z.string(),
     tags: z.array(z.string()).default([]),
     date: z.coerce.date().optional(),
+    updated: z.coerce.date().optional(),
+    pages: z.array(z.string()).optional(), // page order for multi-page artifacts
   }),
 });
 

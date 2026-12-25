@@ -1,0 +1,24 @@
+---
+// Shared by posts and artifacts: kicker, title, subtitle, dates, author, read time.
+import { fmtDate } from '../lib/posts';
+import { SITE } from '../chrome/chrome.mjs';
+interface Props { title: string; description?: string; kicker?: string; date?: Date; updated?: Date; minutes: number; extra?: string }
+const { title, description, kicker, date, updated, minutes, extra } = Astro.props;
+const showUpdated = date && updated && fmtDate(updated) !== fmtDate(date);
+---
+<header class="post-head">
+  {kicker && <p class="post-kicker">{kicker}</p>}
+  <h1>{title}</h1>
+  {description && <p class="post-desc">{description}</p>}
+  <div class="post-meta">
+    <div class="post-meta-row">
+      {date && <span>Posted <time datetime={date.toISOString()}><b>{fmtDate(date)}</b></time></span>}
+      {showUpdated && <span class="dot">·</span>}
+      {showUpdated && <span>Updated <time datetime={updated!.toISOString()}><b>{fmtDate(updated!)}</b></time></span>}
+    </div>
+    <div class="post-meta-row spread">
+      <span>By <b>{SITE.author}</b></span>
+      <span>{extra && <><b>{extra}</b><span class="dot"> · </span></>}<b>{minutes} min</b> read</span>
+    </div>
+  </div>
+</header>

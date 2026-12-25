@@ -1,0 +1,64 @@
+---
+// Artifacts rendered in the same structure as posts: site shell, post header,
+// Contents panel, footer with tags/share/related/prev-next. The body is the
+// artifact itself (figures + scripts), with its CSS scoped under .artifact.
+import Base from '../../layouts/Base.astro';
+import Toc from '../../components/panel/Toc.astro';
+import ArticleHeader from '../../components/ArticleHeader.astro';
+import ArticleFooter from '../../components/ArticleFooter.astro';
+import Related from '../../components/Related.astro';
+import PrevNext from '../../components/PrevNext.astro';
+import { artifactPages, loadArtifact, type ArtifactPage } from '../../lib/artifacts';
+import { allPosts, groupBy, postUrl, tagUrl, fmtDate } from '../../lib/posts';
+
+export async function getStaticPaths() {
+  const pages = await artifactPages();
+  return pages.map((p) => ({ params: { path: p.url.replace('/claude-artifacts/', '').replace(/\/$/, '') }, props: { page: p, all: pages } }));
+}
+const { page, all } = Astro.props as { page: ArtifactPage; all: ArtifactPage[] };
+const a = page.artifact, m = a.data;
+const art = loadArtifact(page);
+const multi = page.count > 1;
+const title = art.header.title || m.title;
+const description = art.header.lede || m.description;
+const kicker = art.header.kicker || m.kind;
+const minutes = Math.max(1, Math.ceil(art.words / 180));
+
+// breadcrumb: Artifacts › [Collection ›] Page
+const crumbs = [{ label: 'Artifacts', href: '/claude-artifacts/' },
+  ...(multi && page.index > 0 ? [{ label: m.title, href: `/claude-artifacts/${a.id}/` }] : []),
+  { label: multi && page.index > 0 ? title : m.title }];
+
+// tags link to the blog's tag pages when the blog uses that tag
+const blogTags = new Map([...(await groupBy('tags')).keys()].map((t) => [t.toLowerCase(), t]));
+const tags = m.tags.map((t) => ({ label: t, href: blogTags.has(t.toLowerCase()) ? tagUrl(blogTags.get(t.toLowerCase())!) : undefined }));
+
+// Further Reading: posts sharing the most tags
+const want = new Set(m.tags.map((t) => t.toLowerCase()));
+const related = (await allPosts())
+  .map((p) => ({ p, s: p.data.tags.filter((t) => want.has(t.toLowerCase())).length }))
+  .filter((x) => x.s > 0).sort((x, y) => y.s - x.s || y.p.data.date.valueOf() - x.p.data.date.valueOf()).slice(0, 3)
+  .map(({ p }) => ({ href: postUrl(p), title: p.data.title, description: p.data.description, label: fmtDate(p.data.date) }));
+
+// prev/next: modules within a multi-page artifact, otherwise neighbouring artifacts
+const firsts = all.filter((p) => p.index === 0);
+const label = (p: ArtifactPage) => (p.index === 0 ? p.artifact.data.title : loadArtifact(p).header.title || p.file);
+let prev: ArtifactPage | undefined, next: ArtifactPage | undefined;
+if (multi) { prev = all.find((p) => p.artifact.id === a.id && p.index === page.index - 1); next = all.find((p) => p.artifact.id === a.id && p.index === page.index + 1); }
+else { const i = firsts.findIndex((p) => p.artifact.id === a.id); prev = firsts[i - 1]; next = firsts[i + 1]; }
+const link = (p?: ArtifactPage) => p && { href: p.url, title: label(p) };
+const url = new URL(page.url, Astro.site).href;
+---
+<Base title={title} description={description} crumbs={crumbs} ogType="article" variant="artifact" canonical={page.url} bodyAttrs={art.bodyAttrs}>
+  <Fragment slot="head"><Fragment set:html={`<style>${art.css}</style>`} /></Fragment>
+  <article class="post artifact-page">
+    <ArticleHeader kicker={kicker} title={title} description={description} date={m.date} updated={m.updated} minutes={minutes}
+      extra={art.figures ? `${art.figures} figures` : undefined} />
+    <Toc headings={art.toc} variant="inline" />
+    <div class:list={["artifact", art.bodyClass]}><Fragment set:html={art.html} /></div>
+    <ArticleFooter title={title} url={url} categories={[{ label: 'Claude Artifacts', href: '/claude-artifacts/' }, { label: m.kind }]} tags={tags} />
+  </article>
+  <Related items={related} />
+  <PrevNext prev={link(prev)} next={link(next)} prevLabel={multi ? 'Previous' : 'Older'} nextLabel={multi ? 'Next' : 'Newer'} />
+  <Fragment slot="panel"><Toc headings={art.toc} /></Fragment>
+</Base>

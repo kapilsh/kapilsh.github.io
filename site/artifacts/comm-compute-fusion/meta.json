@@ -1,0 +1,13 @@
+{
+  "title": "Comm–Compute Fusion Patterns",
+  "kind": "Reference · Distributed Training",
+  "description": "Seven patterns for fusing GPU-to-GPU communication with computation: ring-allreduce bucketing, pipeline bubble reduction, tensor-parallel overlap, and the scheduling constraints that determine whether fusion actually helps.",
+  "tags": [
+    "Distributed Training",
+    "NCCL",
+    "Overlap",
+    "PyTorch"
+  ],
+  "date": "2026-11-13T06:53:58-08:00",
+  "updated": "2026-11-13T07:13:25-08:00"
+}

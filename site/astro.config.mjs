@@ -25,13 +25,18 @@ export default defineConfig({
   },
   integrations: [
     mdx(),
-    sitemap({ filter: (page) => !page.endsWith('/404/') }),
+    sitemap({
+      filter: (page) => !page.endsWith('/404/'),
+      // artifact pages keep their old .html URLs (see static-mounts)
+      serialize: (item) => ({ ...item, url: item.url.replace(/\.html\/$/, '.html') }),
+    }),
     staticMounts([
       // Existing images/scripts, used in place until cutover moves them into public/.
       // Chirpy's own vendored bundles (lib/, js/dist/) are not content and stay behind.
       { dir: '../assets', base: '/assets/', skip: (p) => junk(p) || /\/assets\/(lib|js\/dist)(\/|$)/.test(p) },
-      // Raw Claude-generated artifacts, served with the site shell injected.
-      { dir: 'artifacts', base: '/claude-artifacts/', artifacts: true, skip: junk },
+      // Artifact files (drills, images). Their HTML pages are Astro routes; `pages`
+      // routes /claude-artifacts/…/x.html requests to them in dev.
+      { dir: 'artifacts', base: '/claude-artifacts/', pages: true, skip: (p) => junk(p) || p.endsWith('.html') },
     ]),
   ],
 });

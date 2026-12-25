@@ -1,0 +1,1197 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root {
+  /* ai-systems-notes design system */
+  --bg: #f6f4ee; --paper: #fffdf8; --ink: #1d1f23; --ink2: #4a4e57; --mute: #7b808a;
+  --line: #d9d4c7; --line2: #e9e5da; --accent: #c2410c; --accent-soft: #fbe6da;
+  --cool: #0e7490; --cool-soft: #d8eef2; --ok: #3f7d20; --ok-soft: #e3f0d8;
+  --code-bg: #f0ece2; --shadow: 0 1px 0 rgba(0,0,0,.04), 0 6px 24px -12px rgba(0,0,0,.18);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* content-specific — preserved */
+  --comp: #1C5FB0; --comp-bg: #DAE6F6;
+  --comm: #A85F00; --comm-bg: #F6E4C6;
+  --sig: #BD2766;
+  /* compat aliases */
+  --surface: var(--paper); --fg: var(--ink); --muted: var(--mute);
+  --rule: var(--line2); --body: var(--sans); --display: var(--sans);
+}
+[data-theme="dark"] {
+  --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+  --line: #33373e; --line2: #262a30; --accent: #ff8a4c; --accent-soft: #3a2418;
+  --cool: #4cc3d9; --code-bg: #20242a;
+  --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  --comp: #6FAAF0; --comp-bg: #15304F; --comm: #EAAA4E; --comm-bg: #41300F; --sig: #F2709F;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+  --line: #33373e; --line2: #262a30; --accent: #ff8a4c; --accent-soft: #3a2418;
+  --cool: #4cc3d9; --code-bg: #20242a;
+  --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  --comp: #6FAAF0; --comp-bg: #15304F; --comm: #EAAA4E; --comm-bg: #41300F; --sig: #F2709F;
+  color-scheme: dark;
+  }
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}
+/* ── site nav ──────────────────────────────────────────────────────────── */
+.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line2)}
+.top .in{max-width:1240px;margin:0 auto;padding:8px 20px;display:flex;align-items:center;gap:12px;font-size:.875rem;font-family:var(--sans)}
+.top a{text-decoration:none;color:var(--mute);transition:color .15s}
+.top a:hover{color:var(--accent)}
+.top .sp{flex:1}
+.top .page-title{color:var(--ink2)}
+.top .sep-dot{color:var(--line)}
+.top .btn{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;padding:5px 11px;font-size:.84rem;cursor:pointer;font-family:var(--sans)}
+.top .btn:hover{border-color:var(--accent)}
+
+</style></head><body>
+<div class="top"><div class="in">
+  <a href="../">← claude·artifacts</a>
+  <span class="sep-dot">·</span>
+  <span class="page-title">Comm–Compute Fusion Patterns</span>
+  <span class="sp"></span>
+  <button class="btn" id="themeBtn" title="Toggle light/dark">◐ Theme</button>
+</div></div>
+<script>(function(){
+  function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+  var root=document.documentElement,saved=store('osf:theme');
+  if(saved)root.setAttribute('data-theme',saved);
+  document.addEventListener('DOMContentLoaded',function(){
+    var btn=document.getElementById('themeBtn');
+    if(!btn)return;
+    btn.onclick=function(){
+      var dark=root.getAttribute('data-theme')==='dark'||(!root.getAttribute('data-theme')&&matchMedia('(prefers-color-scheme:dark)').matches);
+      var t=dark?'light':'dark';root.setAttribute('data-theme',t);store('osf:theme',t);
+    };
+  });
+})();</script>
+
+<title>Comm–Compute Fusion Patterns</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--body); font-size: 18px; line-height: 1.6;
+  padding-inline: 20px; padding-block: 0 64px;
+}
+.wrap { max-width: 1000px; margin: 0 auto; }
+.col { max-width: 68ch; }
+a { color: var(--comp); text-underline-offset: 2px; }
+a:focus-visible { outline: 2px solid var(--comp); outline-offset: 2px; border-radius: 2px; }
+code { font-family: var(--mono); font-size: 0.82em; background: var(--code-bg); padding: 0.08em 0.35em; border-radius: 3px; overflow-wrap: anywhere; }
+
+header.hero { padding-block: 56px 28px; border-bottom: 1px solid var(--rule); }
+.eyebrow { font-family: var(--display); font-weight: 600; font-size: 13px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 14px; }
+h1 { font-family: var(--display); font-weight: 800; font-size: clamp(36px, 6vw, 60px); line-height: 1.02; letter-spacing: -0.02em; margin: 0 0 20px; text-wrap: balance; }
+h1 .comm-t { color: var(--comm); }
+h1 .amp { color: var(--muted); font-weight: 500; }
+h1 .c { color: var(--comp); }
+.lede { font-size: 21px; line-height: 1.5; margin: 0 0 22px; color: var(--fg); }
+.meta { font-family: var(--display); font-size: 14px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; }
+
+.key { display: flex; flex-wrap: wrap; gap: 8px 20px; font-family: var(--display); font-size: 14px; color: var(--muted); margin: 22px 0 0; padding: 0; list-style: none; }
+.key li { display: flex; align-items: center; gap: 8px; }
+.sw { width: 22px; height: 14px; border-radius: 3px; border: 1.5px solid; display: inline-block; flex: none; }
+.sw.comp { background: var(--comp-bg); border-color: var(--comp); }
+.sw.comm { background: var(--comm-bg); border-color: var(--comm); }
+.sw.sig { width: 12px; height: 12px; background: var(--sig); border-color: var(--sig); transform: rotate(45deg); border-radius: 1px; }
+.sw.neu { background: var(--surface); border-color: var(--line); }
+
+nav.toc { margin-block: 28px 8px; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0; border-top: 1px solid var(--rule); }
+nav.toc li { border-bottom: 1px solid var(--rule); }
+nav.toc a { display: flex; gap: 12px; align-items: baseline; padding: 10px 4px; color: var(--fg); text-decoration: none; font-family: var(--display); font-size: 15px; font-weight: 500; }
+nav.toc a:hover { color: var(--comp); }
+nav.toc .n { font-family: var(--mono); font-size: 12px; color: var(--muted); min-width: 2.2em; }
+
+section { padding-block: 44px 8px; border-bottom: 1px solid var(--rule); }
+section:last-of-type { border-bottom: 0; }
+h2 { font-family: var(--display); font-weight: 700; font-size: clamp(26px, 3.6vw, 34px); line-height: 1.12; letter-spacing: -0.01em; margin: 0 0 18px; text-wrap: balance; }
+.pnum { display: block; font-family: var(--mono); font-weight: 500; font-size: 13px; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 8px; text-transform: uppercase; }
+h3 { font-family: var(--display); font-weight: 650; font-size: 19px; margin: 30px 0 8px; }
+p { margin: 0 0 14px; }
+ul.plain { margin: 0 0 14px; padding-left: 1.2em; }
+ul.plain li { margin-bottom: 8px; }
+ul.plain li::marker { color: var(--muted); }
+
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-family: var(--display); font-size: 15px; margin: 0 0 22px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; max-width: 68ch; }
+.facts dt { color: var(--muted); font-weight: 500; }
+.facts dd { margin: 0; min-width: 0; }
+
+figure { margin: 28px 0 26px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 18px 18px 14px; }
+.scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+figure svg { display: block; width: 100%; min-width: 660px; height: auto; color: var(--fg); }
+figcaption { font-family: var(--display); font-size: 14.5px; line-height: 1.5; color: var(--muted); margin-top: 12px; max-width: 80ch; }
+figcaption b { color: var(--fg); font-weight: 600; }
+
+.tbl { overflow-x: auto; margin: 18px 0 26px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 640px; font-family: var(--display); font-size: 14.5px; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-weight: 600; font-size: 12.5px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); background: var(--bg); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 600; white-space: nowrap; }
+td a { color: var(--fg); }
+
+dl.gloss { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0 0 18px; max-width: 76ch; }
+dl.gloss dt { font-family: var(--mono); font-size: 14px; font-weight: 500; padding-top: 3px; }
+dl.gloss dd { margin: 0; min-width: 0; }
+@media (max-width: 560px) {
+  dl.gloss, .facts { grid-template-columns: 1fr; }
+  dl.gloss dd { margin-bottom: 8px; }
+  body { font-size: 17px; }
+}
+
+ol.src { padding-left: 1.4em; font-size: 16px; }
+ol.src li { margin-bottom: 6px; overflow-wrap: anywhere; }
+footer { font-family: var(--display); font-size: 13.5px; color: var(--muted); padding-top: 28px; }
+
+/* SVG roles */
+.box { fill: var(--surface); stroke: var(--line); stroke-width: 1.25; }
+.panel { fill: none; stroke: var(--line); stroke-width: 1.25; stroke-dasharray: 4 4; }
+.comp { fill: var(--comp-bg); stroke: var(--comp); stroke-width: 1.4; }
+.comm { fill: var(--comm-bg); stroke: var(--comm); stroke-width: 1.4; }
+.sig { fill: var(--sig); }
+.idle { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 3; }
+.outline { fill: none; stroke: var(--fg); stroke-width: 1.6; }
+.pill { fill: var(--surface); stroke: var(--comp); stroke-width: 1.2; }
+.ord { fill: var(--surface); stroke: var(--muted); stroke-width: 1.2; }
+.ln { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+.ln-comm { stroke: var(--comm); stroke-width: 1.6; fill: none; }
+.ln-comp { stroke: var(--comp); stroke-width: 1.6; fill: none; }
+.ln-sig { stroke: var(--sig); stroke-width: 1.6; fill: none; }
+.dash { stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 4 4; fill: none; }
+.ah { fill: var(--muted); } .ah-comm { fill: var(--comm); } .ah-comp { fill: var(--comp); } .ah-sig { fill: var(--sig); }
+svg text { font-family: var(--display); font-size: 12.5px; fill: var(--fg); }
+svg .s { font-size: 11.5px; fill: var(--muted); }
+svg .b { font-weight: 650; font-size: 13px; }
+svg .m { font-family: var(--mono); font-size: 11.5px; }
+svg .mid { text-anchor: middle; }
+svg .end { text-anchor: end; }
+svg .tc { fill: var(--comm); }
+svg .ts { fill: var(--sig); }
+svg .big { font-size: 17px; font-weight: 700; }
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ah-comm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-comm" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ah-comp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-comp" d="M0,0 L10,5 L0,10 z"/></marker>
+    <marker id="ah-sig" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="ah-sig" d="M0,0 L10,5 L0,10 z"/></marker>
+  </defs>
+</svg>
+
+<div class="wrap">
+
+<header class="hero">
+  <p class="eyebrow">GPU kernels · Distributed training and inference</p>
+  <h1><span class="comm-t">Communication</span> <span class="amp">+</span> <span class="c">compute</span>, in one kernel</h1>
+  <div class="col">
+    <p class="lede">This page describes seven patterns that kernel engineers use to fuse GPU-to-GPU communication with computation. Each pattern has a diagram, a description of the mechanism, the projects that use it, and its limits.</p>
+  </div>
+  <p class="meta"><span>7 patterns</span><span>10 figures</span><span>Status: October 2026</span></p>
+  <ul class="key" aria-label="Color key for all figures">
+    <li><span class="sw comp"></span>Compute (SMs)</li>
+    <li><span class="sw comm"></span>Data transfer between GPUs</li>
+    <li><span class="sw sig"></span>Signal flag or counter</li>
+    <li><span class="sw neu"></span>Memory or other</li>
+  </ul>
+</header>
+
+<nav class="toc" aria-label="Contents">
+  <ol>
+    <li><a href="#basics"><span class="n">0</span>The problem and the building blocks</a></li>
+    <li><a href="#p1"><span class="n">1</span>Tensor-parallel collective + GEMM</a></li>
+    <li><a href="#p2"><span class="n">2</span>All-reduce + epilogue</a></li>
+    <li><a href="#p3"><span class="n">3</span>MoE expert parallel</a></li>
+    <li><a href="#p4"><span class="n">4</span>Attention and context parallel</a></li>
+    <li><a href="#p5"><span class="n">5</span>Megakernels</a></li>
+    <li><a href="#p6"><span class="n">6</span>Sharded training</a></li>
+    <li><a href="#p7"><span class="n">7</span>Multicast and multimem</a></li>
+    <li><a href="#substrates"><span class="n">8</span>Programming substrates</a></li>
+  </ol>
+</nav>
+
+<!-- ============ 0. BASICS ============ -->
+<section id="basics">
+  <span class="pnum">Part 0</span>
+  <h2>The problem and the building blocks</h2>
+  <div class="col">
+    <p>A typical distributed layer uses separate kernels. One kernel computes a full tensor and writes it to HBM. A collective kernel then moves the full tensor between GPUs. The next kernel starts only after the collective is complete.</p>
+    <p>Thus, the SMs wait while the interconnect moves data. The interconnect waits while the SMs compute. Each kernel launch and each barrier also adds latency.</p>
+    <p>A fused kernel divides the work into tiles or chunks. When a tile is ready, the kernel sends it immediately. The consumer waits on a flag for that tile, not on the full collective. Transfer and compute then overlap.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 252" role="img" aria-label="Timeline. Unfused: a full GEMM, then a full collective while SMs are idle, then the next operation. Fused: four compute tiles, each followed by a send that overlaps the next tile, so the next operation starts earlier.">
+        <text x="0" y="16" class="b">Unfused</text>
+        <text x="118" y="47" class="s end">Compute</text>
+        <text x="118" y="81" class="s end">Transfer</text>
+        <rect x="130" y="30" width="300" height="26" rx="3" class="comp"/>
+        <text x="280" y="47" class="mid">GEMM (full tensor)</text>
+        <rect x="430" y="30" width="210" height="26" rx="3" class="idle"/>
+        <text x="535" y="47" class="mid s">SMs idle</text>
+        <rect x="430" y="64" width="210" height="26" rx="3" class="comm"/>
+        <text x="535" y="81" class="mid">Collective (full tensor)</text>
+        <rect x="640" y="30" width="140" height="26" rx="3" class="comp"/>
+        <text x="710" y="47" class="mid">Next op</text>
+        <line x1="780" y1="24" x2="780" y2="98" class="dash"/>
+
+        <text x="0" y="126" class="b">Fused (4 chunks)</text>
+        <text x="118" y="155" class="s end">Compute</text>
+        <text x="118" y="193" class="s end">Transfer</text>
+        <rect x="130" y="138" width="70" height="26" rx="3" class="comp"/><text x="165" y="155" class="mid">Tile 0</text>
+        <rect x="205" y="138" width="70" height="26" rx="3" class="comp"/><text x="240" y="155" class="mid">Tile 1</text>
+        <rect x="280" y="138" width="70" height="26" rx="3" class="comp"/><text x="315" y="155" class="mid">Tile 2</text>
+        <rect x="355" y="138" width="70" height="26" rx="3" class="comp"/><text x="390" y="155" class="mid">Tile 3</text>
+        <rect x="200" y="176" width="60" height="26" rx="3" class="comm"/><text x="230" y="193" class="mid">Send 0</text>
+        <rect x="275" y="176" width="60" height="26" rx="3" class="comm"/><text x="305" y="193" class="mid">Send 1</text>
+        <rect x="350" y="176" width="60" height="26" rx="3" class="comm"/><text x="380" y="193" class="mid">Send 2</text>
+        <rect x="425" y="176" width="60" height="26" rx="3" class="comm"/><text x="455" y="193" class="mid">Send 3</text>
+        <polygon class="sig" points="260,164 265,170 260,176 255,170"/>
+        <polygon class="sig" points="335,164 340,170 335,176 330,170"/>
+        <polygon class="sig" points="410,164 415,170 410,176 405,170"/>
+        <polygon class="sig" points="485,164 490,170 485,176 480,170"/>
+        <rect x="492" y="138" width="140" height="26" rx="3" class="comp"/><text x="562" y="155" class="mid">Next op</text>
+        <line x1="632" y1="132" x2="632" y2="208" class="dash"/>
+
+        <line x1="130" y1="218" x2="852" y2="218" class="ln" marker-end="url(#ah)"/>
+        <text x="852" y="210" class="s end">time</text>
+        <line x1="632" y1="234" x2="780" y2="234" class="ln-sig"/>
+        <line x1="632" y1="228" x2="632" y2="240" class="ln-sig"/>
+        <line x1="780" y1="228" x2="780" y2="240" class="ln-sig"/>
+        <text x="706" y="250" class="mid s ts">time saved</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 1. Why fusion helps.</b> Unfused execution runs compute and transfer in sequence. Fused execution sends each tile when it is ready. A flag (diamond) tells the consumer that the tile is in place, so the next operation starts earlier.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>Symmetric memory</h3>
+    <p>Fusion needs memory that a kernel on one GPU can read or write on another GPU. Symmetric memory gives each GPU a buffer at the same offset. A kernel calculates the address of a peer buffer from the peer rank and the local offset. It does not need a pointer table for each tensor.</p>
+    <h3>Four ways to move data</h3>
+    <ul class="plain">
+      <li><b>P2P load and store.</b> An SM reads or writes peer memory over NVLink with normal load and store instructions.</li>
+      <li><b>Multicast (NVLS).</b> One store goes to all GPUs in the group. One <code>multimem.ld_reduce</code> instruction reads the value from all GPUs, and the NVSwitch adds the values. <a href="#p7">Pattern 7</a> describes these instructions in detail.</li>
+      <li><b>Copy engine.</b> A DMA engine moves the data. All SMs stay available for compute.</li>
+      <li><b>GPU-initiated network (IBGDA).</b> A GPU thread writes an RDMA request directly to the NIC. The CPU does not control the transfer. Use this method between nodes.</li>
+    </ul>
+    <h3>Signal flags</h3>
+    <p>A signal pad holds one flag for each peer. The writer stores the data, applies a memory fence, and then sets the flag. The reader waits until the flag is set and then reads the data. The fence makes sure that the data is visible before the flag is visible.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 440" role="img" aria-label="Four building blocks. A: an SM on GPU 0 loads and stores to a buffer on GPU 1 at the same offset. B: the NVSwitch reads from GPUs 1 to 3, adds the values, and returns the sum to GPU 0. C: a copy engine moves data from GPU 1 to GPU 0 while all SMs run a GEMM. D: the writer stores data, then sets a flag; the reader waits on the flag, then loads the data.">
+        <!-- Panel A -->
+        <text x="0" y="16" class="b">A. P2P load and store over NVLink</text>
+        <rect x="10" y="36" width="170" height="146" rx="6" class="box"/>
+        <text x="22" y="56" class="b">GPU 0</text>
+        <rect x="30" y="70" width="64" height="34" rx="3" class="comp"/><text x="62" y="91" class="mid">SM</text>
+        <rect x="30" y="128" width="134" height="34" rx="3" class="box"/><text x="97" y="149" class="mid m">buf @ 0x4000</text>
+        <rect x="240" y="36" width="170" height="146" rx="6" class="box"/>
+        <text x="252" y="56" class="b">GPU 1</text>
+        <rect x="260" y="128" width="134" height="34" rx="3" class="box"/><text x="327" y="149" class="mid m">buf @ 0x4000</text>
+        <path d="M94,87 L327,87 L327,125" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="200" y="80" class="mid s">ld / st to peer address</text>
+        <text x="210" y="202" class="mid s">Same offset on every GPU</text>
+
+        <!-- Panel B -->
+        <text x="460" y="16" class="b">B. Multicast (NVLS) with in-switch reduce</text>
+        <rect x="560" y="34" width="220" height="36" rx="4" class="box"/>
+        <text x="670" y="57" class="mid">NVSwitch adds: Σ</text>
+        <rect x="470" y="140" width="80" height="40" rx="4" class="box"/><text x="510" y="164" class="mid">GPU 0</text>
+        <rect x="575" y="140" width="80" height="40" rx="4" class="comm"/><text x="615" y="164" class="mid">GPU 1</text>
+        <rect x="680" y="140" width="80" height="40" rx="4" class="comm"/><text x="720" y="164" class="mid">GPU 2</text>
+        <rect x="785" y="140" width="80" height="40" rx="4" class="comm"/><text x="825" y="164" class="mid">GPU 3</text>
+        <line x1="615" y1="138" x2="645" y2="74" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="720" y1="138" x2="700" y2="74" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="825" y1="138" x2="755" y2="74" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <path d="M590,72 L590,104 L510,104 L510,136" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <text x="472" y="96" class="s m">multimem.ld_reduce</text>
+        <text x="670" y="202" class="mid s">One instruction reads and adds from all GPUs</text>
+
+        <!-- Panel C -->
+        <text x="0" y="248" class="b">C. Copy engine (DMA)</text>
+        <rect x="10" y="266" width="252" height="146" rx="6" class="box"/>
+        <text x="22" y="286" class="b">GPU 0</text>
+        <rect x="30" y="298" width="26" height="26" rx="3" class="comp"/>
+        <rect x="62" y="298" width="26" height="26" rx="3" class="comp"/>
+        <rect x="94" y="298" width="26" height="26" rx="3" class="comp"/>
+        <rect x="126" y="298" width="26" height="26" rx="3" class="comp"/>
+        <text x="30" y="342" class="s">All SMs run the GEMM</text>
+        <rect x="172" y="298" width="76" height="42" rx="3" class="comm"/>
+        <text x="210" y="315" class="mid">Copy</text><text x="210" y="331" class="mid">engine</text>
+        <rect x="30" y="360" width="150" height="34" rx="3" class="box"/><text x="105" y="381" class="mid m">buf (receive)</text>
+        <rect x="300" y="266" width="120" height="146" rx="6" class="box"/>
+        <text x="312" y="286" class="b">GPU 1</text>
+        <rect x="315" y="360" width="90" height="34" rx="3" class="box"/><text x="360" y="381" class="mid m">buf</text>
+        <path d="M315,377 L284,377 L284,319 L251,319" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <path d="M210,340 L210,377 L183,377" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="215" y="430" class="mid s">No SMs move data</text>
+
+        <!-- Panel D -->
+        <text x="460" y="248" class="b">D. Signal flag protocol</text>
+        <rect x="485" y="262" width="110" height="26" rx="3" class="box"/><text x="540" y="279" class="mid">Writer (GPU 0)</text>
+        <rect x="745" y="262" width="110" height="26" rx="3" class="box"/><text x="800" y="279" class="mid">Reader (GPU 1)</text>
+        <line x1="540" y1="288" x2="540" y2="428" class="dash"/>
+        <line x1="800" y1="288" x2="800" y2="428" class="dash"/>
+        <text x="550" y="312" class="s">1. Store data in peer buffer</text>
+        <line x1="540" y1="320" x2="797" y2="320" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="550" y="348" class="s">2. Fence, then set flag = 1</text>
+        <line x1="540" y1="356" x2="797" y2="356" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <path d="M800,370 C824,370 824,392 803,392" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <text x="790" y="386" class="s end">3. Wait until flag = 1</text>
+        <text x="790" y="418" class="s end">4. Load data, use it</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 2. Building blocks.</b> (A) Direct peer access at a symmetric offset. (B) NVLS multicast, where the switch does the reduction. (C) A copy engine that moves data without SMs. (D) The store, fence, flag, and wait sequence that all fused kernels use.</figcaption>
+  </figure>
+
+  <h3>The seven patterns</h3>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Pattern</th><th>Operations in one kernel</th><th>Typical phase</th><th>Cost it removes</th></tr></thead>
+      <tbody>
+        <tr><td><a href="#p1">1. TP collective + GEMM</a></td><td>All-gather → GEMM, GEMM → reduce-scatter, GEMM → all-reduce</td><td>Training, prefill</td><td>Exposed collective time</td></tr>
+        <tr><td><a href="#p2">2. All-reduce + epilogue</a></td><td>All-reduce, residual add, RMSNorm, quantization</td><td>Decode</td><td>Kernel launches and HBM round trips</td></tr>
+        <tr><td><a href="#p3">3. MoE expert parallel</a></td><td>Dispatch, FP8 cast, grouped GEMM, weighted combine</td><td>Training, inference</td><td>All-to-all latency and idle SMs</td></tr>
+        <tr><td><a href="#p4">4. Attention / context parallel</a></td><td>KV transfer, attention, softmax merge</td><td>Long context</td><td>KV transfer time</td></tr>
+        <tr><td><a href="#p5">5. Megakernels</a></td><td>All operations of a layer or model</td><td>Decode</td><td>Launch gaps and global barriers</td></tr>
+        <tr><td><a href="#p6">6. Sharded training</a></td><td>FP8 cast, all-gather, reduce-scatter, fp32 sum</td><td>Training</td><td>Bytes on the wire, rounding error</td></tr>
+        <tr><td><a href="#p7">7. Multicast and multimem</a></td><td>Switch reduce, register-side elementwise work, switch broadcast</td><td>Training, inference</td><td>SM work for copies and sums, flag fan-out</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============ 1. TP ============ -->
+<section id="p1">
+  <span class="pnum">Pattern 1</span>
+  <h2>Tensor-parallel collective + GEMM</h2>
+  <dl class="facts">
+    <dt>Fuses</dt><dd>All-gather with GEMM, GEMM with reduce-scatter, GEMM with all-reduce</dd>
+    <dt>Also called</dt><dd>Async TP, collective matmul, comm–GEMM overlap</dd>
+    <dt>Used in</dt><dd>Tensor parallelism (TP) and sequence parallelism (SP)</dd>
+  </dl>
+  <div class="col">
+    <p>In TP and SP, an all-gather often comes before a GEMM, and a reduce-scatter often comes after a GEMM. This pattern overlaps the collective with the GEMM. The GEMM processes the data in chunks, with one chunk for each GPU.</p>
+    <h3>All-gather + GEMM</h3>
+    <p>Each GPU holds one row shard of the activation A and one column shard of the weight B. The GEMM starts on the local shard immediately. While it runs, the kernel or a copy engine pulls the next shard from a peer. Each shard has a flag. A GEMM tile for a shard starts when the flag for that shard is set.</p>
+    <h3>GEMM + reduce-scatter</h3>
+    <p>Each GPU computes a partial result for the full output. Each row chunk of the output belongs to one GPU. The kernel computes the chunk for the next peer first and stores it in the buffer of that peer. It computes its own chunk last. Each GPU then adds the received partials in fp32 and rounds the result one time.</p>
+    <h3>GEMM + all-reduce</h3>
+    <p>Some kernels send each output tile to all peers from the GEMM epilogue. This removes the separate all-reduce kernel. It is most useful for small and medium outputs.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 466" role="img" aria-label="Top: all-gather plus GEMM on GPU 0 of 4. Shards A1 to A3 arrive from GPUs 1 to 3 into a symmetric buffer. Each shard has a flag. When a flag is set, the GEMM computes A_k times B into rows of C. Bottom: GEMM plus reduce-scatter on GPU 0. The GEMM computes partial chunks P1, P2, P3, then P0. GPU 0 sends P1 to P3 to GPUs 1 to 3. Each peer sends its partial for GPU 0 into a receive buffer. GPU 0 sums the four partials in fp32 into C0.">
+        <text x="0" y="18" class="b">All-gather + GEMM (GPU 0 of 4)</text>
+        <text x="65" y="38" class="mid s">Peers</text>
+        <text x="280" y="38" class="mid s">A buffer (symmetric)</text>
+        <text x="355" y="38" class="mid s">flag</text>
+        <text x="660" y="38" class="mid s">Output C</text>
+
+        <rect x="220" y="45" width="120" height="34" rx="3" class="box"/><text x="280" y="66" class="mid">A0 (local)</text>
+        <rect x="220" y="90" width="120" height="34" rx="3" class="comm"/><text x="280" y="111" class="mid">A1</text>
+        <rect x="220" y="135" width="120" height="34" rx="3" class="comm"/><text x="280" y="156" class="mid">A2</text>
+        <rect x="220" y="180" width="120" height="34" rx="3" class="comm"/><text x="280" y="201" class="mid">A3</text>
+
+        <rect x="20" y="90" width="90" height="34" rx="3" class="box"/><text x="65" y="111" class="mid">GPU 1</text>
+        <rect x="20" y="135" width="90" height="34" rx="3" class="box"/><text x="65" y="156" class="mid">GPU 2</text>
+        <rect x="20" y="180" width="90" height="34" rx="3" class="box"/><text x="65" y="201" class="mid">GPU 3</text>
+        <line x1="110" y1="107" x2="217" y2="107" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="110" y1="152" x2="217" y2="152" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="110" y1="197" x2="217" y2="197" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="164" y="97" class="mid s tc">pull shard</text>
+
+        <text x="355" y="66" class="mid s">–</text>
+        <rect x="348" y="100" width="14" height="14" rx="2" class="sig"/>
+        <rect x="348" y="145" width="14" height="14" rx="2" class="sig"/>
+        <rect x="348" y="190" width="14" height="14" rx="2" class="sig"/>
+
+        <line x1="364" y1="62" x2="597" y2="62" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <line x1="364" y1="107" x2="597" y2="107" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <line x1="364" y1="152" x2="597" y2="152" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <line x1="364" y1="197" x2="597" y2="197" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <rect x="440" y="51" width="80" height="22" rx="11" class="pill"/><text x="480" y="66" class="mid m">A0 × B</text>
+        <rect x="440" y="96" width="80" height="22" rx="11" class="pill"/><text x="480" y="111" class="mid m">A1 × B</text>
+        <rect x="440" y="141" width="80" height="22" rx="11" class="pill"/><text x="480" y="156" class="mid m">A2 × B</text>
+        <rect x="440" y="186" width="80" height="22" rx="11" class="pill"/><text x="480" y="201" class="mid m">A3 × B</text>
+
+        <rect x="600" y="45" width="120" height="34" rx="3" class="comp"/><text x="660" y="66" class="mid">C rows 0</text>
+        <rect x="600" y="90" width="120" height="34" rx="3" class="comp"/><text x="660" y="111" class="mid">C rows 1</text>
+        <rect x="600" y="135" width="120" height="34" rx="3" class="comp"/><text x="660" y="156" class="mid">C rows 2</text>
+        <rect x="600" y="180" width="120" height="34" rx="3" class="comp"/><text x="660" y="201" class="mid">C rows 3</text>
+        <text x="736" y="104" class="s">A tile starts when</text>
+        <text x="736" y="120" class="s">its shard flag = 1</text>
+
+        <line x1="0" y1="234" x2="880" y2="234" class="dash"/>
+
+        <text x="0" y="258" class="b">GEMM + reduce-scatter (GPU 0 of 4)</text>
+        <text x="280" y="276" class="mid s">Partial output P (by order)</text>
+        <text x="445" y="276" class="mid s">Peers</text>
+        <text x="635" y="276" class="mid s">Receive buffer (symmetric)</text>
+
+        <rect x="10" y="330" width="140" height="56" rx="4" class="box"/>
+        <text x="80" y="354" class="mid">A (local rows)</text>
+        <text x="80" y="372" class="mid">× B (K shard)</text>
+        <text x="80" y="320" class="mid s">GEMM, chunk by chunk</text>
+        <line x1="150" y1="358" x2="190" y2="358" class="ln-comp" marker-end="url(#ah-comp)"/>
+
+        <circle cx="205" cy="299" r="9" class="ord"/><text x="205" y="303" class="mid s">1</text>
+        <circle cx="205" cy="344" r="9" class="ord"/><text x="205" y="348" class="mid s">2</text>
+        <circle cx="205" cy="389" r="9" class="ord"/><text x="205" y="393" class="mid s">3</text>
+        <circle cx="205" cy="434" r="9" class="ord"/><text x="205" y="438" class="mid s">4</text>
+
+        <rect x="220" y="282" width="120" height="34" rx="3" class="comp"/><text x="280" y="303" class="mid">P1 (for GPU 1)</text>
+        <rect x="220" y="327" width="120" height="34" rx="3" class="comp"/><text x="280" y="348" class="mid">P2 (for GPU 2)</text>
+        <rect x="220" y="372" width="120" height="34" rx="3" class="comp"/><text x="280" y="393" class="mid">P3 (for GPU 3)</text>
+        <rect x="220" y="417" width="120" height="34" rx="3" class="comp"/><text x="280" y="438" class="mid">P0 (own)</text>
+
+        <rect x="400" y="282" width="90" height="34" rx="3" class="box"/><text x="445" y="303" class="mid">GPU 1</text>
+        <rect x="400" y="327" width="90" height="34" rx="3" class="box"/><text x="445" y="348" class="mid">GPU 2</text>
+        <rect x="400" y="372" width="90" height="34" rx="3" class="box"/><text x="445" y="393" class="mid">GPU 3</text>
+        <line x1="340" y1="299" x2="397" y2="299" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="340" y1="344" x2="397" y2="344" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="340" y1="389" x2="397" y2="389" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="490" y1="299" x2="557" y2="299" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="490" y1="344" x2="557" y2="344" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="490" y1="389" x2="557" y2="389" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="340" y1="434" x2="557" y2="434" class="ln" marker-end="url(#ah)"/>
+        <text x="445" y="428" class="mid s">local copy</text>
+
+        <rect x="560" y="282" width="150" height="34" rx="3" class="comm"/><text x="635" y="303" class="mid">P0 from GPU 1</text>
+        <rect x="560" y="327" width="150" height="34" rx="3" class="comm"/><text x="635" y="348" class="mid">P0 from GPU 2</text>
+        <rect x="560" y="372" width="150" height="34" rx="3" class="comm"/><text x="635" y="393" class="mid">P0 from GPU 3</text>
+        <rect x="560" y="417" width="150" height="34" rx="3" class="box"/><text x="635" y="438" class="mid">P0 (own)</text>
+
+        <line x1="710" y1="299" x2="756" y2="356" class="ln-comp"/>
+        <line x1="710" y1="344" x2="752" y2="362" class="ln-comp"/>
+        <line x1="710" y1="389" x2="752" y2="372" class="ln-comp"/>
+        <line x1="710" y1="434" x2="756" y2="378" class="ln-comp"/>
+        <circle cx="770" cy="367" r="18" class="comp"/><text x="770" y="373" class="mid big">Σ</text>
+        <text x="770" y="403" class="mid s">fp32 sum</text>
+        <line x1="788" y1="367" x2="805" y2="367" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <rect x="808" y="350" width="66" height="34" rx="3" class="comp"/><text x="841" y="371" class="mid">C0</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 3. Pattern 1, seen from GPU 0.</b> Top: shards arrive one by one, and each flag releases the GEMM tiles for its shard. Bottom: the GEMM makes the chunks for peers first (order 1 to 3) and its own chunk last (4). GPU 0 sends P1 to P3 to the peers. Each peer sends its own P0 to GPU 0. GPU 0 adds the four partials and rounds one time.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>Where you find it</h3>
+    <ul class="plain">
+      <li><b>PyTorch async TP.</b> <code>fused_all_gather_matmul</code>, <code>fused_matmul_reduce_scatter</code>, and the FP8 versions. The Inductor pass <code>micro_pipeline_tp</code> inserts them automatically.</li>
+      <li><b>NVIDIA Transformer Engine.</b> Userbuffers comm–GEMM overlap for Megatron-LM.</li>
+      <li><b>ByteDance Flux and TileLink.</b> Communication in the CUTLASS prologue and epilogue.</li>
+      <li><b>Triton-distributed.</b> AG + GEMM and GEMM + RS in Triton with OpenSHMEM-style calls.</li>
+      <li><b>ParallelKittens</b> (ThunderKittens). AG + GEMM.</li>
+      <li><b>AMD Iris.</b> GEMM with all-scatter and all-reduce in Triton on a symmetric heap.</li>
+      <li><b>cuBLASMp</b> and <b>JAX / XLA collective matmul.</b></li>
+    </ul>
+    <h3>Limits</h3>
+    <p>Each chunk GEMM is smaller than the full GEMM. If M is small, the chunk GEMMs do not fill all SMs. If the kernel uses SMs for transfer, fewer SMs compute. A copy engine prevents this problem, but it adds a synchronization step for each chunk. The gain is largest when GEMM time and transfer time are approximately equal.</p>
+  </div>
+</section>
+
+<!-- ============ 2. AR + EPILOGUE ============ -->
+<section id="p2">
+  <span class="pnum">Pattern 2</span>
+  <h2>All-reduce + epilogue</h2>
+  <dl class="facts">
+    <dt>Fuses</dt><dd>All-reduce, residual add, RMSNorm, and FP8 or NVFP4 quantization</dd>
+    <dt>Also called</dt><dd>AR + RMSNorm fusion, allreduce fusion</dd>
+    <dt>Used in</dt><dd>TP inference, mostly the decode phase</dd>
+  </dl>
+  <div class="col">
+    <p>During decode, each TP layer ends with an all-reduce on a small tensor. A residual add, an RMSNorm, and often a quantization step follow it. Each step is a separate kernel with an HBM round trip. At small sizes, launch latency and synchronization cost more time than the data transfer.</p>
+    <h3>How the fused kernel works</h3>
+    <p>The fused kernel does all four steps in one pass. Each GPU stores its partial result in its symmetric buffer. One thread block reads the same row from all peers over NVLink. It adds the values in fp32 registers. Then it adds the residual, calculates the RMS of the row, and applies the weight γ.</p>
+    <p>Last, the block quantizes the row to FP8 or NVFP4 and writes the scale factors. It also writes the new residual for the next layer. The intermediate results stay in registers and do not go back to HBM between steps.</p>
+    <h3>Flags without a flag write</h3>
+    <p>Some kernels use Lamport-style buffers. The kernel fills the receive buffer with negative zero before use. The reader waits until a value is not negative zero. This removes one fence and one flag write for each transfer.</p>
+    <h3>One-shot, two-shot, and multicast</h3>
+    <p>In a one-shot all-reduce, each GPU reads all N partials. This is fast for small messages, but each GPU reads N times the data. For larger messages, kernels use two-shot: a reduce-scatter, then an all-gather. With NVLS, <code>multimem.ld_reduce</code> lets the NVSwitch add the values.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 392" role="img" aria-label="Top: unfused decode path with four kernels and three HBM round trips: o_proj GEMM, all-reduce, add plus RMSNorm, quantize, then the next GEMM. Middle: fused path where one kernel does all-reduce, residual add, RMSNorm and quantize. Bottom: inside the fused kernel, partials from GPUs 0 to 3 are summed in fp32, the residual is added, RMSNorm with gamma is applied, and the row is quantized to FP8 or NVFP4 with scale factors. The new residual goes to HBM.">
+        <text x="0" y="14" class="b">Unfused: four kernels, three HBM round trips</text>
+        <rect x="0" y="34" width="120" height="40" rx="4" class="comp"/><text x="60" y="58" class="mid">o_proj GEMM</text>
+        <rect x="150" y="34" width="120" height="40" rx="4" class="comm"/><text x="210" y="58" class="mid">All-reduce</text>
+        <rect x="300" y="34" width="130" height="40" rx="4" class="comp"/><text x="365" y="58" class="mid">Add + RMSNorm</text>
+        <rect x="460" y="34" width="120" height="40" rx="4" class="comp"/><text x="520" y="58" class="mid">Quantize</text>
+        <rect x="610" y="34" width="120" height="40" rx="4" class="comp"/><text x="670" y="58" class="mid">Next GEMM</text>
+        <line x1="120" y1="54" x2="147" y2="54" class="ln" marker-end="url(#ah)"/>
+        <line x1="270" y1="54" x2="297" y2="54" class="ln" marker-end="url(#ah)"/>
+        <line x1="430" y1="54" x2="457" y2="54" class="ln" marker-end="url(#ah)"/>
+        <line x1="580" y1="54" x2="607" y2="54" class="ln" marker-end="url(#ah)"/>
+        <text x="285" y="90" class="mid s">HBM</text>
+        <text x="444" y="90" class="mid s">HBM</text>
+        <text x="594" y="90" class="mid s">HBM</text>
+
+        <text x="0" y="122" class="b">Fused: one kernel</text>
+        <rect x="0" y="134" width="120" height="40" rx="4" class="comp"/><text x="60" y="158" class="mid">o_proj GEMM</text>
+        <line x1="120" y1="154" x2="147" y2="154" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="134" y="192" class="mid s">store partial</text>
+        <rect x="150" y="134" width="120" height="40" class="comm"/>
+        <text x="210" y="158" class="mid">All-reduce</text>
+        <rect x="270" y="134" width="310" height="40" class="comp"/>
+        <text x="425" y="158" class="mid">+ residual · RMSNorm · quantize</text>
+        <rect x="150" y="134" width="430" height="40" rx="4" class="outline"/>
+        <line x1="580" y1="154" x2="607" y2="154" class="ln" marker-end="url(#ah)"/>
+        <rect x="610" y="134" width="120" height="40" rx="4" class="comp"/><text x="670" y="158" class="mid">Next GEMM</text>
+        <text x="750" y="150" class="s">Removes 3 launches</text>
+        <text x="750" y="166" class="s">and 2 HBM round trips</text>
+
+        <line x1="0" y1="208" x2="880" y2="208" class="dash"/>
+        <text x="0" y="232" class="b">Inside the fused kernel: one token row</text>
+        <rect x="0" y="246" width="130" height="26" rx="3" class="comm"/><text x="65" y="263" class="mid">GPU 0 partial</text>
+        <rect x="0" y="278" width="130" height="26" rx="3" class="comm"/><text x="65" y="295" class="mid">GPU 1 partial</text>
+        <rect x="0" y="310" width="130" height="26" rx="3" class="comm"/><text x="65" y="327" class="mid">GPU 2 partial</text>
+        <rect x="0" y="342" width="130" height="26" rx="3" class="comm"/><text x="65" y="359" class="mid">GPU 3 partial</text>
+        <line x1="130" y1="259" x2="174" y2="298" class="ln-comm"/>
+        <line x1="130" y1="291" x2="172" y2="303" class="ln-comm"/>
+        <line x1="130" y1="323" x2="172" y2="313" class="ln-comm"/>
+        <line x1="130" y1="355" x2="174" y2="318" class="ln-comm"/>
+        <circle cx="190" cy="308" r="18" class="comp"/><text x="190" y="314" class="mid big">Σ</text>
+        <text x="190" y="342" class="mid s">fp32</text>
+        <line x1="208" y1="308" x2="237" y2="308" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <rect x="240" y="291" width="110" height="34" rx="3" class="comp"/><text x="295" y="312" class="mid">+ residual</text>
+        <line x1="350" y1="308" x2="377" y2="308" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <rect x="380" y="291" width="130" height="34" rx="3" class="comp"/><text x="445" y="312" class="mid">RMSNorm · γ</text>
+        <line x1="510" y1="308" x2="537" y2="308" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <rect x="540" y="291" width="120" height="34" rx="3" class="comp"/><text x="600" y="312" class="mid">Quantize</text>
+        <path d="M660,308 L680,308 L680,286 L697,286" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <path d="M680,308 L680,330 L697,330" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <rect x="700" y="271" width="170" height="30" rx="3" class="box"/><text x="785" y="291" class="mid">y: FP8 or NVFP4</text>
+        <rect x="700" y="315" width="170" height="30" rx="3" class="box"/><text x="785" y="335" class="mid">scale factors</text>
+        <line x1="295" y1="325" x2="295" y2="349" class="ln" marker-end="url(#ah)"/>
+        <rect x="230" y="352" width="190" height="30" rx="3" class="box"/><text x="325" y="372" class="mid">new residual → HBM</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 4. Pattern 2.</b> The unfused path writes the row to HBM between each kernel. The fused kernel reads the partials from all peers, completes the epilogue in registers, and writes the quantized row, its scale factors, and the new residual.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>Variants</h3>
+    <ul class="plain">
+      <li><b>All-reduce + MoE finalize.</b> The kernel also adds the weighted top-k expert outputs and the shared-expert output in the same pass.</li>
+      <li><b>Quantized all-reduce.</b> The kernel quantizes partials before the transfer and dequantizes them during the sum. AMD QuickReduce uses this method.</li>
+      <li><b>TokenWeave.</b> Divides the batch into two parts. The all-reduce for one part overlaps the compute for the other part. It uses a fused AR + RMSNorm kernel.</li>
+    </ul>
+    <h3>Where you find it</h3>
+    <ul class="plain">
+      <li><b>TensorRT-LLM kernels in FlashInfer.</b> <code>trtllm_allreduce_fusion</code>, and an MNNVL version for GB200 NVL72 racks.</li>
+      <li><b>vLLM.</b> The <code>fuse_allreduce_rms</code> compile pass, on by default at O2 on Hopper and Blackwell with TP &gt; 1.</li>
+      <li><b>SGLang.</b> The same FlashInfer kernels.</li>
+      <li><b>PyTorch.</b> <code>symm_mem</code> one-shot, two-shot, and multimem all-reduce. Inductor can write the producer output directly into the symmetric buffer.</li>
+    </ul>
+    <h3>Limits</h3>
+    <p>The fused kernel helps only below a size limit. vLLM uses a default limit of 64 MB for TP = 2. One thread block must hold a full row for the RMSNorm. You must register the buffers before CUDA graph capture. The flags must reset correctly between graph replays.</p>
+  </div>
+</section>
+
+<!-- ============ 3. MoE ============ -->
+<section id="p3">
+  <span class="pnum">Pattern 3</span>
+  <h2>MoE expert parallel</h2>
+  <dl class="facts">
+    <dt>Fuses</dt><dd>Dispatch, FP8 cast, grouped GEMM, and weighted combine</dd>
+    <dt>Also called</dt><dd>EP all-to-all, dispatch / combine kernels, single-kernel MoE</dd>
+    <dt>Used in</dt><dd>Mixture-of-experts training and inference</dd>
+  </dl>
+  <div class="col">
+    <p>In expert parallelism (EP), each GPU holds a set of experts. Each token goes to its top-k experts, which are often on other GPUs. Dispatch sends the tokens to the experts. Combine returns the expert outputs and adds them with the router weights.</p>
+    <h3>Fused dispatch and combine</h3>
+    <p>A dispatch kernel reads each token, casts it to FP8 with block scales, and stores it directly in a slot on the destination GPU. A prefix sum of token counts gives the slot index. The kernel then increments a counter for each expert on the destination GPU. A combine kernel reads the k expert outputs for each token, multiplies each output by its router weight, and adds them.</p>
+    <h3>Single-kernel MoE</h3>
+    <p>The next step puts dispatch, grouped GEMM, and combine in one persistent kernel. A GEMM tile for an expert starts when the token count for that expert is final. Each output tile goes back to its source GPU when it is complete. Transfer then overlaps with the GEMM in both directions.</p>
+    <h3>Between nodes</h3>
+    <p>Across nodes, the GPU uses IBGDA to start RDMA transfers without the CPU. The DeepEP low-latency mode returns a receive hook. The transfer then continues without SMs while other work runs.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 392" role="img" aria-label="Left: GPU 0 holds four tokens, each routed to two experts. Dispatch stores FP8 tokens into receive slots for experts E2 and E3 on GPU 1, and increments a count for each expert. A grouped GEMM on GPU 1 starts tiles for each expert when its count is final. Combine sends output tiles back to GPU 0, which adds them with router weights. Right: a timeline where separate kernels run dispatch, GEMM and combine in sequence, while one persistent kernel overlaps them. Below: across nodes, the GPU posts RDMA requests directly to the NIC.">
+        <rect x="0" y="8" width="250" height="370" rx="6" class="panel"/>
+        <text x="12" y="30" class="b">GPU 0 (token source)</text>
+        <text x="20" y="54" class="s">Token → top-2 experts</text>
+        <rect x="20" y="62" width="110" height="28" rx="3" class="box"/><text x="75" y="81" class="mid">token 0</text>
+        <rect x="20" y="100" width="110" height="28" rx="3" class="box"/><text x="75" y="119" class="mid">token 1</text>
+        <rect x="20" y="138" width="110" height="28" rx="3" class="box"/><text x="75" y="157" class="mid">token 2</text>
+        <rect x="20" y="176" width="110" height="28" rx="3" class="box"/><text x="75" y="195" class="mid">token 3</text>
+        <text x="138" y="81" class="s m">E2 · E3</text>
+        <text x="138" y="119" class="s m">E2 · E0</text>
+        <text x="138" y="157" class="s m">E3 · E1</text>
+        <text x="138" y="195" class="s m">E2 · E1</text>
+        <text x="20" y="232" class="s tc">dispatch: FP8 + scale,</text>
+        <text x="20" y="248" class="s tc">store in peer slot</text>
+        <text x="20" y="268" class="s">(E0, E1 are on other GPUs)</text>
+        <rect x="20" y="300" width="210" height="44" rx="4" class="comp"/>
+        <text x="125" y="326" class="mid m">Σ w_k · y_k (each token)</text>
+        <text x="125" y="364" class="mid s">combine result</text>
+
+        <rect x="300" y="8" width="330" height="370" rx="6" class="panel"/>
+        <text x="312" y="30" class="b">GPU 1 (experts E2, E3)</text>
+        <text x="320" y="54" class="s">E2 receive slots</text>
+        <rect x="320" y="62" width="120" height="26" rx="3" class="comm"/><text x="380" y="80" class="mid m">t0</text>
+        <rect x="320" y="90" width="120" height="26" rx="3" class="comm"/><text x="380" y="108" class="mid m">t1</text>
+        <rect x="320" y="118" width="120" height="26" rx="3" class="comm"/><text x="380" y="136" class="mid m">t3</text>
+        <rect x="320" y="150" width="14" height="14" rx="2" class="sig"/><text x="340" y="161" class="s ts">count = 3</text>
+        <text x="320" y="196" class="s">E3 receive slots</text>
+        <rect x="320" y="204" width="120" height="26" rx="3" class="comm"/><text x="380" y="222" class="mid m">t0</text>
+        <rect x="320" y="232" width="120" height="26" rx="3" class="comm"/><text x="380" y="250" class="mid m">t2</text>
+        <rect x="320" y="264" width="14" height="14" rx="2" class="sig"/><text x="340" y="275" class="s ts">count = 2</text>
+
+        <line x1="196" y1="76" x2="317" y2="75" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="196" y1="78" x2="317" y2="216" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="196" y1="114" x2="317" y2="103" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="196" y1="152" x2="317" y2="245" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="196" y1="190" x2="317" y2="131" class="ln-comm" marker-end="url(#ah-comm)"/>
+
+        <rect x="470" y="62" width="140" height="196" rx="4" class="comp"/>
+        <text x="540" y="128" class="mid b">Grouped GEMM</text>
+        <text x="540" y="150" class="mid s">Tiles for an expert</text>
+        <text x="540" y="166" class="mid s">start when its</text>
+        <text x="540" y="182" class="mid s">count is final</text>
+        <line x1="440" y1="103" x2="467" y2="103" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <line x1="440" y1="231" x2="467" y2="231" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <path d="M540,258 L540,322 L233,322" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="400" y="314" class="mid s tc">combine: send each output tile back</text>
+
+        <text x="660" y="30" class="b">Timeline</text>
+        <text x="660" y="58" class="s">Separate kernels</text>
+        <rect x="660" y="66" width="50" height="22" rx="3" class="comm"/><text x="685" y="81" class="mid">D</text>
+        <rect x="712" y="66" width="90" height="22" rx="3" class="comp"/><text x="757" y="81" class="mid">GEMM</text>
+        <rect x="804" y="66" width="56" height="22" rx="3" class="comm"/><text x="832" y="81" class="mid">C</text>
+        <text x="660" y="120" class="s">One persistent kernel</text>
+        <rect x="660" y="128" width="50" height="22" rx="3" class="comm"/><text x="685" y="143" class="mid">D</text>
+        <rect x="740" y="128" width="60" height="22" rx="3" class="comm"/><text x="770" y="143" class="mid">C</text>
+        <rect x="690" y="154" width="90" height="22" rx="3" class="comp"/><text x="735" y="169" class="mid">GEMM</text>
+        <line x1="800" y1="122" x2="800" y2="182" class="dash"/>
+        <line x1="860" y1="60" x2="860" y2="182" class="dash"/>
+        <line x1="800" y1="192" x2="860" y2="192" class="ln-sig"/>
+        <text x="830" y="208" class="mid s ts">saved</text>
+        <text x="660" y="228" class="s">D = dispatch, C = combine</text>
+
+        <text x="660" y="272" class="b">Between nodes</text>
+        <rect x="660" y="284" width="80" height="34" rx="3" class="box"/><text x="700" y="305" class="mid">GPU</text>
+        <rect x="790" y="284" width="80" height="34" rx="3" class="comm"/><text x="830" y="305" class="mid">NIC</text>
+        <line x1="740" y1="301" x2="787" y2="301" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="660" y="340" class="s">GPU thread posts RDMA</text>
+        <text x="660" y="356" class="s">request (IBGDA). No CPU.</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 5. Pattern 3.</b> Dispatch writes each token into the receive slots of its experts and increments a count for each expert. The grouped GEMM starts the tiles for an expert when that count is final. Combine sends output tiles back, and the source GPU adds them with the router weights.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>Where you find it</h3>
+    <ul class="plain">
+      <li><b>Dispatch and combine kernels.</b> DeepEP (normal and low-latency modes), pplx-kernels, NCCL EP, Mooncake EP, UCCL-EP, and TensorRT-LLM wide EP.</li>
+      <li><b>Single-kernel MoE.</b> DeepGEMM MegaMoE, ByteDance Comet, Flux MoE, and Triton-distributed MoE.</li>
+    </ul>
+    <h3>Limits</h3>
+    <p>The token count for each expert is known only after routing. Kernels either exchange the counts first or size the buffers for the worst case. Load imbalance between experts makes some GPUs wait. A persistent kernel must divide its SMs between transfer, GEMM, and combine. The best division changes with the batch size.</p>
+  </div>
+</section>
+
+<!-- ============ 4. ATTENTION ============ -->
+<section id="p4">
+  <span class="pnum">Pattern 4</span>
+  <h2>Attention and context parallel</h2>
+  <dl class="facts">
+    <dt>Fuses</dt><dd>KV transfer, attention, and the softmax merge</dd>
+    <dt>Also called</dt><dd>Ring attention, distributed flash-decoding</dd>
+    <dt>Used in</dt><dd>Long-context training, prefill, and decode</dd>
+  </dl>
+  <div class="col">
+    <p>In context parallelism (CP), each GPU holds one part of the sequence. Attention for the local queries needs the keys and values (KV) from all parts. Ring attention moves the KV blocks around a ring of GPUs.</p>
+    <h3>Ring attention in one kernel</h3>
+    <p>Some warps compute attention on the current KV block. At the same time, other warps or TMA copy the next KV block from the previous GPU. After each block, the kernel updates the running maximum, the running sum, and the output with online softmax. The final result is the same as attention over the full sequence.</p>
+    <h3>Distributed flash-decoding</h3>
+    <p>For decode with a long KV cache, each GPU holds part of the cache. Each GPU calculates a partial output O<sub>i</sub> and its log-sum-exp value lse<sub>i</sub>. The kernel exchanges these values and merges them in the same kernel. The merge needs only a small transfer for each query.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 340" role="img" aria-label="Left: four GPUs in a ring, each holding Q_i and KV_i. KV blocks move to the next GPU. Right top: on GPU 0, compute runs attention on KV0, then KV3, KV2, KV1, while the transfer lane receives KV3, KV2, KV1 in parallel. Right bottom: distributed flash-decoding, where four partial outputs and lse values merge with lse equals log sum exp of lse_i and O equals the sum of exp of lse_i minus lse times O_i.">
+        <text x="0" y="18" class="b">Ring of 4 GPUs</text>
+        <rect x="112" y="48" width="96" height="44" rx="4" class="box"/><text x="160" y="66" class="mid b">GPU 0</text><text x="160" y="83" class="mid s m">Q0 · KV0</text>
+        <rect x="222" y="158" width="96" height="44" rx="4" class="box"/><text x="270" y="176" class="mid b">GPU 1</text><text x="270" y="193" class="mid s m">Q1 · KV1</text>
+        <rect x="112" y="268" width="96" height="44" rx="4" class="box"/><text x="160" y="286" class="mid b">GPU 2</text><text x="160" y="303" class="mid s m">Q2 · KV2</text>
+        <rect x="2" y="158" width="96" height="44" rx="4" class="box"/><text x="50" y="176" class="mid b">GPU 3</text><text x="50" y="193" class="mid s m">Q3 · KV3</text>
+        <path d="M208,70 Q270,70 270,155" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <path d="M270,202 Q270,290 211,290" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <path d="M112,290 Q50,290 50,205" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <path d="M50,158 Q50,70 109,70" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="160" y="176" class="mid s">KV blocks move</text>
+        <text x="160" y="192" class="mid s">to the next GPU</text>
+
+        <text x="340" y="18" class="b">GPU 0, step by step</text>
+        <text x="420" y="63" class="s end">Compute</text>
+        <text x="420" y="97" class="s end">Transfer</text>
+        <rect x="430" y="44" width="104" height="28" rx="3" class="comp"/><text x="482" y="63" class="mid m">attn(Q0,KV0)</text>
+        <rect x="540" y="44" width="104" height="28" rx="3" class="comp"/><text x="592" y="63" class="mid m">attn(Q0,KV3)</text>
+        <rect x="650" y="44" width="104" height="28" rx="3" class="comp"/><text x="702" y="63" class="mid m">attn(Q0,KV2)</text>
+        <rect x="760" y="44" width="104" height="28" rx="3" class="comp"/><text x="812" y="63" class="mid m">attn(Q0,KV1)</text>
+        <rect x="430" y="80" width="104" height="26" rx="3" class="comm"/><text x="482" y="97" class="mid m">recv KV3</text>
+        <rect x="540" y="80" width="104" height="26" rx="3" class="comm"/><text x="592" y="97" class="mid m">recv KV2</text>
+        <rect x="650" y="80" width="104" height="26" rx="3" class="comm"/><text x="702" y="97" class="mid m">recv KV1</text>
+        <polygon class="sig" points="537,70 542,76 537,82 532,76"/>
+        <polygon class="sig" points="647,70 652,76 647,82 642,76"/>
+        <polygon class="sig" points="757,70 762,76 757,82 752,76"/>
+        <text x="340" y="132" class="s">After each block, the kernel updates the running max m,</text>
+        <text x="340" y="148" class="s">the running sum l, and the output O (online softmax).</text>
+
+        <line x1="330" y1="168" x2="880" y2="168" class="dash"/>
+        <text x="340" y="192" class="b">Distributed flash-decoding: merge partial results</text>
+        <rect x="340" y="206" width="170" height="26" rx="3" class="comp"/><text x="425" y="223" class="mid m">GPU 0: O0, lse0</text>
+        <rect x="340" y="238" width="170" height="26" rx="3" class="comp"/><text x="425" y="255" class="mid m">GPU 1: O1, lse1</text>
+        <rect x="340" y="270" width="170" height="26" rx="3" class="comp"/><text x="425" y="287" class="mid m">GPU 2: O2, lse2</text>
+        <rect x="340" y="302" width="170" height="26" rx="3" class="comp"/><text x="425" y="319" class="mid m">GPU 3: O3, lse3</text>
+        <line x1="510" y1="219" x2="577" y2="252" class="ln-comm"/>
+        <line x1="510" y1="251" x2="577" y2="262" class="ln-comm"/>
+        <line x1="510" y1="283" x2="577" y2="272" class="ln-comm"/>
+        <line x1="510" y1="315" x2="577" y2="282" class="ln-comm"/>
+        <rect x="580" y="226" width="290" height="82" rx="4" class="comp"/>
+        <text x="725" y="254" class="mid m">lse = log Σ exp(lse_i)</text>
+        <text x="725" y="276" class="mid m">O = Σ exp(lse_i − lse) · O_i</text>
+        <text x="725" y="298" class="mid s">Few bytes for each query</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 6. Pattern 4.</b> Left: KV blocks move around the ring. Top right: GPU 0 computes on one KV block while it receives the next one. Bottom right: each GPU computes a partial result, and the kernel merges the partials with their log-sum-exp values.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>Where you find it</h3>
+    <ul class="plain">
+      <li><b>ParallelKittens.</b> Ring attention with in-kernel transfer.</li>
+      <li><b>Triton-distributed.</b> Distributed flash-decoding and attention overlap kernels.</li>
+    </ul>
+    <h3>Limits</h3>
+    <p>Attention on one KV block must take longer than the transfer of the next block. With a causal mask, some GPUs get less work than others. A zigzag or striped division of the sequence balances the work.</p>
+  </div>
+</section>
+
+<!-- ============ 5. MEGAKERNELS ============ -->
+<section id="p5">
+  <span class="pnum">Pattern 5</span>
+  <h2>Megakernels</h2>
+  <dl class="facts">
+    <dt>Fuses</dt><dd>All operations of a layer or of a full model, including transfers</dd>
+    <dt>Also called</dt><dd>Persistent kernels, mega-kernelization</dd>
+    <dt>Used in</dt><dd>Low-latency decode</dd>
+  </dl>
+  <div class="col">
+    <p>A megakernel runs a full layer or a full model as one persistent kernel on each GPU. Each SM takes tasks from a queue. A task can be a GEMM tile, an attention block, a norm, or a transfer.</p>
+    <h3>How it works</h3>
+    <p>Each task has a dependency counter in global memory. A task starts when its counter reaches the expected value. A transfer task stores data in a peer buffer and then increments a counter on that peer. Thus, the kernel has no launch gaps and no global barriers between operations. Some SMs start the next operation while other SMs complete the current operation.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 262" role="img" aria-label="Top: separate kernels for one decoder layer, with launch and sync gaps between norm, QKV, attention, O projection, all-reduce, and MLP. Bottom: a megakernel where four SM groups run tasks continuously; all-reduce tasks are interleaved, and the layer ends earlier. A box lists scheduler state in global memory: task queue, dependency counters, and counters on peer GPUs.">
+        <text x="0" y="16" class="b">Separate kernels (one decoder layer)</text>
+        <text x="0" y="46" class="s">All SMs</text>
+        <rect x="70" y="30" width="50" height="26" rx="3" class="comp"/><text x="95" y="47" class="mid">Norm</text>
+        <rect x="120" y="30" width="14" height="26" class="idle"/>
+        <rect x="134" y="30" width="100" height="26" rx="3" class="comp"/><text x="184" y="47" class="mid">QKV</text>
+        <rect x="234" y="30" width="14" height="26" class="idle"/>
+        <rect x="248" y="30" width="110" height="26" rx="3" class="comp"/><text x="303" y="47" class="mid">Attention</text>
+        <rect x="358" y="30" width="14" height="26" class="idle"/>
+        <rect x="372" y="30" width="90" height="26" rx="3" class="comp"/><text x="417" y="47" class="mid">O proj</text>
+        <rect x="462" y="30" width="14" height="26" class="idle"/>
+        <rect x="476" y="30" width="60" height="26" rx="3" class="comm"/><text x="506" y="47" class="mid">AR</text>
+        <rect x="536" y="30" width="14" height="26" class="idle"/>
+        <rect x="550" y="30" width="160" height="26" rx="3" class="comp"/><text x="630" y="47" class="mid">MLP</text>
+        <text x="127" y="74" class="s">launch and sync gaps (dashed)</text>
+        <line x1="710" y1="24" x2="710" y2="226" class="dash"/>
+
+        <text x="0" y="100" class="b">Megakernel (one persistent kernel, 4 SM groups shown)</text>
+        <text x="0" y="125" class="s">SM group 0</text>
+        <text x="0" y="153" class="s">SM group 1</text>
+        <text x="0" y="181" class="s">SM group 2</text>
+        <text x="0" y="209" class="s">SM group 3</text>
+
+        <rect x="70" y="112" width="30" height="22" rx="3" class="comp"/><text x="85" y="127" class="mid s">N</text>
+        <rect x="102" y="112" width="68" height="22" rx="3" class="comp"/><text x="136" y="127" class="mid">QKV</text>
+        <rect x="172" y="112" width="90" height="22" rx="3" class="comp"/><text x="217" y="127" class="mid">Attn</text>
+        <rect x="264" y="112" width="56" height="22" rx="3" class="comp"/><text x="292" y="127" class="mid">O</text>
+        <rect x="322" y="112" width="40" height="22" rx="3" class="comm"/><text x="342" y="127" class="mid">AR</text>
+        <rect x="364" y="112" width="106" height="22" rx="3" class="comp"/><text x="417" y="127" class="mid">MLP</text>
+        <rect x="472" y="112" width="128" height="22" rx="3" class="comp"/><text x="536" y="127" class="mid">MLP</text>
+
+        <rect x="70" y="140" width="80" height="22" rx="3" class="comp"/><text x="110" y="155" class="mid">QKV</text>
+        <rect x="152" y="140" width="98" height="22" rx="3" class="comp"/><text x="201" y="155" class="mid">Attn</text>
+        <rect x="252" y="140" width="58" height="22" rx="3" class="comp"/><text x="281" y="155" class="mid">O</text>
+        <rect x="312" y="140" width="40" height="22" rx="3" class="comm"/><text x="332" y="155" class="mid">AR</text>
+        <rect x="354" y="140" width="126" height="22" rx="3" class="comp"/><text x="417" y="155" class="mid">MLP</text>
+        <rect x="482" y="140" width="108" height="22" rx="3" class="comp"/><text x="536" y="155" class="mid">MLP</text>
+
+        <rect x="70" y="168" width="75" height="22" rx="3" class="comp"/><text x="107" y="183" class="mid">QKV</text>
+        <rect x="147" y="168" width="93" height="22" rx="3" class="comp"/><text x="193" y="183" class="mid">Attn</text>
+        <rect x="242" y="168" width="58" height="22" rx="3" class="comp"/><text x="271" y="183" class="mid">O</text>
+        <rect x="302" y="168" width="43" height="22" rx="3" class="comm"/><text x="323" y="183" class="mid">AR</text>
+        <rect x="347" y="168" width="113" height="22" rx="3" class="comp"/><text x="403" y="183" class="mid">MLP</text>
+        <rect x="462" y="168" width="148" height="22" rx="3" class="comp"/><text x="536" y="183" class="mid">MLP</text>
+
+        <rect x="70" y="196" width="85" height="22" rx="3" class="comp"/><text x="112" y="211" class="mid">QKV</text>
+        <rect x="157" y="196" width="98" height="22" rx="3" class="comp"/><text x="206" y="211" class="mid">Attn</text>
+        <rect x="257" y="196" width="61" height="22" rx="3" class="comp"/><text x="287" y="211" class="mid">O</text>
+        <rect x="320" y="196" width="38" height="22" rx="3" class="comm"/><text x="339" y="211" class="mid">AR</text>
+        <rect x="360" y="196" width="140" height="22" rx="3" class="comp"/><text x="430" y="211" class="mid">MLP</text>
+        <rect x="502" y="196" width="113" height="22" rx="3" class="comp"/><text x="558" y="211" class="mid">MLP</text>
+        <line x1="615" y1="106" x2="615" y2="226" class="dash"/>
+
+        <line x1="615" y1="240" x2="710" y2="240" class="ln-sig"/>
+        <line x1="615" y1="234" x2="615" y2="246" class="ln-sig"/>
+        <line x1="710" y1="234" x2="710" y2="246" class="ln-sig"/>
+        <text x="662" y="258" class="mid s ts">time saved</text>
+
+        <rect x="730" y="110" width="146" height="110" rx="4" class="box"/>
+        <text x="742" y="132" class="b">Global memory</text>
+        <rect x="742" y="145" width="10" height="10" rx="2" class="sig"/><text x="758" y="154" class="s">task queue</text>
+        <rect x="742" y="167" width="10" height="10" rx="2" class="sig"/><text x="758" y="176" class="s">dependency counters</text>
+        <rect x="742" y="189" width="10" height="10" rx="2" class="sig"/><text x="758" y="198" class="s">counters on peers</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 7. Pattern 5.</b> Separate kernels leave a launch and sync gap between operations. In a megakernel, SM groups start the next task when its counter is ready. All-reduce tasks run between compute tasks, and the layer ends earlier.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>Where you find it</h3>
+    <ul class="plain">
+      <li><b>Mirage Persistent Kernel (MPK).</b> A compiler and runtime that converts a model into a megakernel, including multi-GPU transfers.</li>
+      <li><b>Hazy Research megakernels.</b> Hand-written megakernels on ThunderKittens.</li>
+      <li><b>DeepGEMM MegaMoE.</b> The same idea, applied to one MoE layer.</li>
+    </ul>
+    <h3>Limits</h3>
+    <p>Megakernels are difficult to write and debug. One bad dependency stops the full kernel. The scheduler and the counters use registers, shared memory, and cycles. The largest gain is at small batch sizes, where launch latency is a large part of each step.</p>
+  </div>
+</section>
+
+<!-- ============ 6. TRAINING ============ -->
+<section id="p6">
+  <span class="pnum">Pattern 6</span>
+  <h2>Sharded training</h2>
+  <dl class="facts">
+    <dt>Fuses</dt><dd>FP8 cast with all-gather; reduce-scatter with fp32 sum</dd>
+    <dt>Also called</dt><dd>FP8 all-gather, low-precision FSDP</dd>
+    <dt>Used in</dt><dd>FSDP and ZeRO training</dd>
+  </dl>
+  <div class="col">
+    <p>In fully sharded data parallelism (FSDP), each GPU holds a shard of each weight. The forward pass all-gathers the full weight. The backward pass reduce-scatters the gradients.</p>
+    <h3>FP8 all-gather</h3>
+    <p>Each GPU casts its shard to FP8 one time, before the all-gather. The transfer then moves half the bytes of BF16. Without this change, each GPU gathers BF16 and then casts the full weight. All GPUs must use the same scale, so a small all-reduce of the maximum value comes first.</p>
+    <h3>Reduce-scatter with fp32 sum</h3>
+    <p>A ring reduce-scatter rounds the partial sum to BF16 at each hop. A symmetric-memory reduce-scatter reads all partials directly and adds them in fp32 registers. It rounds the result only one time.</p>
+    <p>Sequence parallelism in training uses the Pattern 1 kernels at the norm and GEMM boundaries.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 218" role="img" aria-label="Forward: a BF16 weight shard is cast to FP8 once, all-gathered with half the bytes, used in an FP8 GEMM, and the full weight is then freed. Backward: a full-size BF16 partial gradient is reduce-scattered by direct read with an fp32 sum, cast once to BF16, and the gradient shard goes to the optimizer.">
+        <text x="0" y="16" class="b">Forward: all-gather a weight</text>
+        <rect x="0" y="30" width="140" height="46" rx="4" class="box"/><text x="70" y="50" class="mid">Weight shard</text><text x="70" y="67" class="mid s">BF16</text>
+        <line x1="140" y1="53" x2="167" y2="53" class="ln" marker-end="url(#ah)"/>
+        <rect x="170" y="30" width="140" height="46" rx="4" class="comp"/><text x="240" y="50" class="mid">Cast to FP8</text><text x="240" y="67" class="mid s">1 time, local shard</text>
+        <line x1="310" y1="53" x2="337" y2="53" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <rect x="340" y="30" width="180" height="46" rx="4" class="comm"/><text x="430" y="50" class="mid">All-gather</text><text x="430" y="67" class="mid s">FP8: half the bytes</text>
+        <line x1="520" y1="53" x2="547" y2="53" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <rect x="550" y="30" width="130" height="46" rx="4" class="comp"/><text x="615" y="50" class="mid">FP8 GEMM</text><text x="615" y="67" class="mid s">full weight</text>
+        <line x1="680" y1="53" x2="707" y2="53" class="ln" marker-end="url(#ah)"/>
+        <rect x="710" y="30" width="160" height="46" rx="4" class="box"/><text x="790" y="58" class="mid">Free full weight</text>
+
+        <text x="0" y="118" class="b">Backward: reduce-scatter a gradient</text>
+        <rect x="0" y="132" width="150" height="46" rx="4" class="box"/><text x="75" y="152" class="mid">Partial gradient</text><text x="75" y="169" class="mid s">BF16, full size</text>
+        <line x1="150" y1="155" x2="177" y2="155" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <rect x="180" y="132" width="210" height="46" rx="4" class="comm"/><text x="285" y="152" class="mid">Reduce-scatter</text><text x="285" y="169" class="mid s">direct read, fp32 sum</text>
+        <line x1="390" y1="155" x2="417" y2="155" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <rect x="420" y="132" width="150" height="46" rx="4" class="comp"/><text x="495" y="152" class="mid">Cast to BF16</text><text x="495" y="169" class="mid s">1 rounding</text>
+        <line x1="570" y1="155" x2="597" y2="155" class="ln" marker-end="url(#ah)"/>
+        <rect x="600" y="132" width="160" height="46" rx="4" class="box"/><text x="680" y="152" class="mid">Gradient shard</text><text x="680" y="169" class="mid s">to optimizer</text>
+        <text x="0" y="208" class="s">A ring reduce-scatter rounds to BF16 at each of its N − 1 hops.</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 8. Pattern 6.</b> The cast moves before the gather, so the wire carries FP8. The reduce-scatter reads all partials directly and adds them in fp32, so the gradient gets one rounding step.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>Where you find it</h3>
+    <ul class="plain">
+      <li><b>torchao Float8 with FSDP2.</b> FP8 all-gather of weights.</li>
+      <li><b>PyTorch symmetric memory.</b> Reduce-scatter kernels that add partials in fp32 and round one time.</li>
+      <li><b>Megatron-LM with Transformer Engine.</b> TP and SP overlap (Pattern 1) inside sharded training.</li>
+    </ul>
+    <h3>Limits</h3>
+    <p>FP8 all-gather needs a scale that all GPUs agree on. This adds a small all-reduce or a delayed scale. A direct-read reduce-scatter works best inside one NVLink domain.</p>
+  </div>
+</section>
+
+<!-- ============ 7. MULTICAST ============ -->
+<section id="p7">
+  <span class="pnum">Pattern 7</span>
+  <h2>Multicast and multimem</h2>
+  <dl class="facts">
+    <dt>Fuses</dt><dd>Reduction and broadcast in the NVSwitch, with compute between the two steps</dd>
+    <dt>Instructions</dt><dd><code>multimem.ld_reduce</code>, <code>multimem.st</code>, <code>multimem.red</code>, and copies to a multicast address</dd>
+    <dt>Needs</dt><dd>An NVSwitch with NVLink SHARP (NVLS)</dd>
+  </dl>
+  <div class="col">
+    <p>A multicast object maps one address range to the memory of all GPUs in a group. The NVSwitch handles each access to this address range. It copies a store to all GPUs, or it reads from all GPUs and reduces the values. The SMs only issue the instructions. The switch does the copies and the arithmetic.</p>
+    <p>Thus, a kernel can do a full collective step with one instruction. The kernel can also apply compute between a reduce step and a broadcast step. Patterns 1 and 2 use these instructions in some of their kernels.</p>
+  </div>
+
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Instruction or method</th><th>What it does</th><th>Typical use</th></tr></thead>
+      <tbody>
+        <tr><td><code>multimem.st</code></td><td>Stores one value to the same offset on all GPUs</td><td>All-gather, broadcast, second half of all-reduce, flag broadcast</td></tr>
+        <tr><td><code>multimem.ld_reduce</code></td><td>Reads the value from all GPUs; the switch reduces them (add, min, max) and returns the result</td><td>One-shot all-reduce, reduce-scatter, first half of all-reduce, fused AR + norm</td></tr>
+        <tr><td><code>multimem.red</code></td><td>Reduces a value into the copies on all GPUs; returns nothing</td><td>Barriers, counters, push-reduce of partials</td></tr>
+        <tr><td>Copy to a multicast address</td><td>A copy engine writes to the multicast range; the switch copies to all GPUs</td><td>All-gather and broadcast with no SMs</td></tr>
+        <tr><td><code>multimem.cp.async.bulk</code>, <code>multimem.cp.reduce.async.bulk</code>, <code>multimem.st.async</code>, <code>multimem.red.async</code></td><td>Bulk and async forms in recent PTX ISA versions</td><td>Push a full tile from shared memory, for example at the end of a GEMM</td></tr>
+        <tr><td><code>cp.async.bulk … .multicast::cluster</code></td><td>Copies a tile into the shared memory of several CTAs in a cluster on one GPU</td><td>Not NVLS. It does not use the NVSwitch.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="col">
+    <h3>Reduce, then broadcast</h3>
+    <p>An NVLS all-reduce uses both halves. Each GPU owns 1/N of the buffer. It reads its slice with <code>multimem.ld_reduce</code> and gets the sum from all GPUs. Then it writes the sum to all GPUs with <code>multimem.st</code>. A barrier before and after the two steps makes sure that all inputs and outputs are ready.</p>
+    <p>Between the two instructions, the sum is in registers. The kernel can apply elementwise work there, for example a residual add, a bias, or a quantization step. RMSNorm needs a full row, so the kernel must divide the buffer by rows, not by bytes.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 318" role="img" aria-label="NVLS all-reduce for the slice that GPU 1 owns. Left: four GPU buffers, each with four slices. Step 1: GPU 1 issues multimem.ld_reduce on slice 1, and the NVSwitch reads slice 1 from all four GPUs and adds the values. The sum goes to GPU 1 registers, where elementwise work can run. Step 2: GPU 1 issues multimem.st, and the NVSwitch writes the result to slice 1 on all four GPUs.">
+        <text x="0" y="16" class="b">NVLS all-reduce, shown for the slice that GPU 1 owns</text>
+        <text x="128" y="42" class="mid s">Before: partial sums</text>
+        <text x="40" y="72" class="end">GPU 0</text>
+        <text x="40" y="120" class="end">GPU 1</text>
+        <text x="40" y="168" class="end">GPU 2</text>
+        <text x="40" y="216" class="end">GPU 3</text>
+        <g>
+          <rect x="50" y="52" width="36" height="30" rx="2" class="box"/><rect x="90" y="52" width="36" height="30" rx="2" class="comm"/><rect x="130" y="52" width="36" height="30" rx="2" class="box"/><rect x="170" y="52" width="36" height="30" rx="2" class="box"/>
+          <rect x="50" y="100" width="36" height="30" rx="2" class="box"/><rect x="90" y="100" width="36" height="30" rx="2" class="comm"/><rect x="130" y="100" width="36" height="30" rx="2" class="box"/><rect x="170" y="100" width="36" height="30" rx="2" class="box"/>
+          <rect x="50" y="148" width="36" height="30" rx="2" class="box"/><rect x="90" y="148" width="36" height="30" rx="2" class="comm"/><rect x="130" y="148" width="36" height="30" rx="2" class="box"/><rect x="170" y="148" width="36" height="30" rx="2" class="box"/>
+          <rect x="50" y="196" width="36" height="30" rx="2" class="box"/><rect x="90" y="196" width="36" height="30" rx="2" class="comm"/><rect x="130" y="196" width="36" height="30" rx="2" class="box"/><rect x="170" y="196" width="36" height="30" rx="2" class="box"/>
+        </g>
+        <text x="68" y="246" class="mid s m">s0</text><text x="108" y="246" class="mid s m">s1</text><text x="148" y="246" class="mid s m">s2</text><text x="188" y="246" class="mid s m">s3</text>
+
+        <line x1="126" y1="67" x2="287" y2="98" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="126" y1="115" x2="287" y2="122" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="126" y1="163" x2="287" y2="146" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="126" y1="211" x2="287" y2="170" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="215" y="42" class="mid s tc">① multimem.ld_reduce</text>
+
+        <rect x="290" y="72" width="120" height="124" rx="4" class="box"/>
+        <text x="350" y="112" class="mid b">NVSwitch</text>
+        <text x="350" y="134" class="mid s">Σ for ld_reduce</text>
+        <text x="350" y="152" class="mid s">copy for st</text>
+
+        <line x1="330" y1="196" x2="330" y2="245" class="ln-comp" marker-end="url(#ah-comp)"/>
+        <text x="322" y="226" class="end s">sum</text>
+        <rect x="270" y="248" width="160" height="52" rx="4" class="comp"/>
+        <text x="350" y="269" class="mid">GPU 1 registers</text>
+        <text x="350" y="287" class="mid s">sum + elementwise work</text>
+        <line x1="380" y1="248" x2="380" y2="199" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="388" y="226" class="s tc">② multimem.st</text>
+
+        <line x1="410" y1="98" x2="568" y2="67" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="410" y1="122" x2="568" y2="115" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="410" y1="146" x2="568" y2="163" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="410" y1="170" x2="568" y2="211" class="ln-comm" marker-end="url(#ah-comm)"/>
+
+        <text x="608" y="42" class="mid s">After: slice 1 is final on all GPUs</text>
+        <g>
+          <rect x="530" y="52" width="36" height="30" rx="2" class="box"/><rect x="570" y="52" width="36" height="30" rx="2" class="comp"/><rect x="610" y="52" width="36" height="30" rx="2" class="box"/><rect x="650" y="52" width="36" height="30" rx="2" class="box"/>
+          <rect x="530" y="100" width="36" height="30" rx="2" class="box"/><rect x="570" y="100" width="36" height="30" rx="2" class="comp"/><rect x="610" y="100" width="36" height="30" rx="2" class="box"/><rect x="650" y="100" width="36" height="30" rx="2" class="box"/>
+          <rect x="530" y="148" width="36" height="30" rx="2" class="box"/><rect x="570" y="148" width="36" height="30" rx="2" class="comp"/><rect x="610" y="148" width="36" height="30" rx="2" class="box"/><rect x="650" y="148" width="36" height="30" rx="2" class="box"/>
+          <rect x="530" y="196" width="36" height="30" rx="2" class="box"/><rect x="570" y="196" width="36" height="30" rx="2" class="comp"/><rect x="610" y="196" width="36" height="30" rx="2" class="box"/><rect x="650" y="196" width="36" height="30" rx="2" class="box"/>
+        </g>
+        <text x="548" y="246" class="mid s m">s0</text><text x="588" y="246" class="mid s m">s1</text><text x="628" y="246" class="mid s m">s2</text><text x="668" y="246" class="mid s m">s3</text>
+
+        <text x="712" y="98" class="s">GPU 0, 2, and 3 do</text>
+        <text x="712" y="114" class="s">the same steps for</text>
+        <text x="712" y="130" class="s">slices 0, 2, and 3</text>
+        <text x="712" y="146" class="s">at the same time.</text>
+        <text x="712" y="178" class="s">The SMs do not add.</text>
+        <text x="712" y="194" class="s">The switch adds.</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 9. Reduce, then broadcast.</b> GPU 1 reads slice 1 from all GPUs as one sum (step 1). It can apply elementwise work in registers. Then it writes the result to slice 1 on all GPUs (step 2). Each GPU does the same for its own slice.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>One-shot and rooted reduce</h3>
+    <p>For small messages, a one-shot form is faster. Each GPU reads the full buffer with <code>multimem.ld_reduce</code> and keeps the result. No broadcast step occurs. A rooted reduce is the same, but only the root GPU reads. A fused AR + RMSNorm kernel can read full rows this way and complete the epilogue in registers.</p>
+    <h3>Broadcast and all-gather</h3>
+    <p><code>multimem.st</code> writes one value to the same offset on all GPUs. In an all-gather, each GPU stores its shard at its own offset in the multicast buffer. After a barrier, each GPU has the full tensor. Each GPU sends its shard one time, and the switch makes the copies.</p>
+    <p>A copy engine can also write to the multicast address. This all-gather uses no SMs, so a GEMM can use all SMs at the same time. A root GPU can use the same method to broadcast weights or other data to the group.</p>
+    <h3>Push-reduce and barriers</h3>
+    <p><code>multimem.red</code> adds a value into the copies on all GPUs and returns nothing. A barrier uses this method. Each GPU adds 1 to a multicast counter with release semantics. Then each GPU waits until its local copy of the counter is N or more. This barrier needs one instruction from each GPU, not N − 1 separate flag writes.</p>
+    <p>A GEMM epilogue can use the same method to add its partial tiles into the output on all GPUs. The output must be zero before the GEMM, and a barrier must come after it. The order of floating-point additions can change between runs.</p>
+  </div>
+
+  <figure>
+    <div class="scroll">
+      <svg viewBox="0 0 880 262" role="img" aria-label="Three multicast uses. A: GPU 2 stores its shard once with multimem.st, and the NVSwitch writes it into slot 2 on all four GPUs. B: a copy engine on GPU 0 writes to the multicast address, and the switch copies the data to all GPUs with no SMs. C: each of four GPUs adds 1 to a multicast counter with multimem.red; the counter on every GPU becomes 4, and each GPU waits until its counter is at least N.">
+        <!-- Panel A -->
+        <text x="0" y="16" class="b">A. All-gather with multimem.st</text>
+        <rect x="0" y="104" width="78" height="40" rx="3" class="comm"/>
+        <text x="39" y="121" class="mid">GPU 2</text><text x="39" y="137" class="mid s">shard 2</text>
+        <path d="M39,104 L39,56 L96,56" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="8" y="48" class="s m tc">multimem.st</text>
+        <rect x="100" y="40" width="168" height="32" rx="4" class="box"/>
+        <text x="184" y="61" class="mid">NVSwitch: copy</text>
+        <g>
+          <rect x="104" y="150" width="36" height="60" rx="2" class="box"/><rect x="104" y="180" width="36" height="15" class="comm"/>
+          <rect x="146" y="150" width="36" height="60" rx="2" class="box"/><rect x="146" y="180" width="36" height="15" class="comm"/>
+          <rect x="188" y="150" width="36" height="60" rx="2" class="box"/><rect x="188" y="180" width="36" height="15" class="comm"/>
+          <rect x="230" y="150" width="36" height="60" rx="2" class="box"/><rect x="230" y="180" width="36" height="15" class="comm"/>
+        </g>
+        <line x1="122" y1="72" x2="122" y2="147" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="164" y1="72" x2="164" y2="147" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="206" y1="72" x2="206" y2="147" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="248" y1="72" x2="248" y2="147" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="122" y="226" class="mid s">G0</text><text x="164" y="226" class="mid s">G1</text><text x="206" y="226" class="mid s">G2</text><text x="248" y="226" class="mid s">G3</text>
+        <text x="134" y="250" class="mid s">Slot 2 is filled on every GPU</text>
+
+        <!-- Panel B -->
+        <text x="300" y="16" class="b">B. Copy engine to multicast address</text>
+        <rect x="300" y="104" width="86" height="40" rx="3" class="comm"/>
+        <text x="343" y="121" class="mid">GPU 0</text><text x="343" y="137" class="mid s">copy engine</text>
+        <path d="M343,104 L343,56 L398,56" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <rect x="402" y="40" width="168" height="32" rx="4" class="box"/>
+        <text x="486" y="61" class="mid">NVSwitch: copy</text>
+        <g>
+          <rect x="406" y="150" width="36" height="60" rx="2" class="box"/><rect x="406" y="150" width="36" height="15" class="comm"/>
+          <rect x="448" y="150" width="36" height="60" rx="2" class="box"/><rect x="448" y="150" width="36" height="15" class="comm"/>
+          <rect x="490" y="150" width="36" height="60" rx="2" class="box"/><rect x="490" y="150" width="36" height="15" class="comm"/>
+          <rect x="532" y="150" width="36" height="60" rx="2" class="box"/><rect x="532" y="150" width="36" height="15" class="comm"/>
+        </g>
+        <line x1="424" y1="72" x2="424" y2="147" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="466" y1="72" x2="466" y2="147" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="508" y1="72" x2="508" y2="147" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <line x1="550" y1="72" x2="550" y2="147" class="ln-comm" marker-end="url(#ah-comm)"/>
+        <text x="424" y="226" class="mid s">G0</text><text x="466" y="226" class="mid s">G1</text><text x="508" y="226" class="mid s">G2</text><text x="550" y="226" class="mid s">G3</text>
+        <text x="436" y="250" class="mid s">No SMs move the data</text>
+
+        <!-- Panel C -->
+        <text x="604" y="16" class="b">C. Barrier with multimem.red</text>
+        <rect x="604" y="32" width="60" height="28" rx="3" class="box"/><text x="634" y="51" class="mid">GPU 0</text>
+        <rect x="672" y="32" width="60" height="28" rx="3" class="box"/><text x="702" y="51" class="mid">GPU 1</text>
+        <rect x="740" y="32" width="60" height="28" rx="3" class="box"/><text x="770" y="51" class="mid">GPU 2</text>
+        <rect x="808" y="32" width="60" height="28" rx="3" class="box"/><text x="838" y="51" class="mid">GPU 3</text>
+        <line x1="634" y1="60" x2="634" y2="95" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <line x1="702" y1="60" x2="702" y2="95" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <line x1="770" y1="60" x2="770" y2="95" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <line x1="838" y1="60" x2="838" y2="95" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <rect x="604" y="98" width="264" height="32" rx="4" class="box"/>
+        <text x="736" y="119" class="mid m">multimem.red.release.add 1</text>
+        <line x1="634" y1="130" x2="634" y2="157" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <line x1="702" y1="130" x2="702" y2="157" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <line x1="770" y1="130" x2="770" y2="157" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <line x1="838" y1="130" x2="838" y2="157" class="ln-sig" marker-end="url(#ah-sig)"/>
+        <rect x="604" y="160" width="60" height="28" rx="3" class="box"/><text x="634" y="179" class="mid m ts">cnt=4</text>
+        <rect x="672" y="160" width="60" height="28" rx="3" class="box"/><text x="702" y="179" class="mid m ts">cnt=4</text>
+        <rect x="740" y="160" width="60" height="28" rx="3" class="box"/><text x="770" y="179" class="mid m ts">cnt=4</text>
+        <rect x="808" y="160" width="60" height="28" rx="3" class="box"/><text x="838" y="179" class="mid m ts">cnt=4</text>
+        <text x="604" y="214" class="s">Each GPU waits until its local</text>
+        <text x="604" y="230" class="s">counter is N or more (acquire),</text>
+        <text x="604" y="246" class="s">then subtracts N for the next use.</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 10. Other multicast uses.</b> (A) One store from each GPU fills its slot on all GPUs. (B) A copy engine writes to the multicast address, so the broadcast uses no SMs. (C) One <code>multimem.red</code> from each GPU updates the counter on all GPUs, which makes a barrier.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>Bulk and async forms</h3>
+    <p>Recent PTX ISA versions add bulk and async forms of these instructions. A bulk form moves a full tile from shared memory to the multicast address. This matches the TMA store at the end of a GEMM, so an epilogue can broadcast or reduce a complete output tile with one instruction.</p>
+    <p>Do not confuse these instructions with the <code>.multicast::cluster</code> option of <code>cp.async.bulk</code>. That option copies a tile into the shared memory of several CTAs in a cluster on one GPU. It does not use the NVSwitch.</p>
+    <h3>Where you find it</h3>
+    <ul class="plain">
+      <li><b>NCCL.</b> The NVLS algorithms for all-reduce, reduce-scatter, and all-gather. The NCCL Device API Multimem mode gives the same access to user kernels.</li>
+      <li><b>PyTorch symmetric memory.</b> <code>multimem_all_reduce_</code> (reduce, then broadcast), <code>multimem_one_shot_all_reduce</code>, <code>multimem_one_shot_reduce_out</code> (rooted), <code>multimem_all_gather_out</code>, the copy-engine multicast all-gather, and a <code>multimem.red</code> barrier.</li>
+      <li><b>TokenWeave.</b> A fused AR + RMSNorm kernel that uses multimem instructions.</li>
+      <li><b>ParallelKittens.</b> All-reduce with in-network compute on NVSwitch.</li>
+    </ul>
+    <h3>Limits</h3>
+    <p>Multicast needs an NVSwitch with NVLS, for example in HGX H100, H200, and B200 systems or in GB200 NVL72 racks. It does not work over PCIe or over direct NVLink without a switch. The driver creates multicast objects with a minimum size granularity, and the number of objects is limited. Thus, libraries allocate one large multicast pool and divide it.</p>
+    <p>The vector forms need aligned addresses, for example 16 bytes. The switch supports only some operations and data types. For BF16 and FP16, check the accumulation precision of the instruction form that you use.</p>
+  </div>
+</section>
+
+<!-- ============ 8. SUBSTRATES ============ -->
+<section id="substrates">
+  <span class="pnum">Part 8</span>
+  <h2>Programming substrates</h2>
+  <div class="col">
+    <p>All seven patterns need device-side access to peer memory and device-side signals. These libraries and languages supply them.</p>
+  </div>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Substrate</th><th>Interface</th><th>Examples of use</th></tr></thead>
+      <tbody>
+        <tr><td>PyTorch SymmetricMemory</td><td>Python ops, Triton and NVSHMEM bindings; CUDA, NVSHMEM, and NCCL backends</td><td>Async TP, <code>symm_mem</code> collectives</td></tr>
+        <tr><td>NVSHMEM</td><td>Device put, get, and signal; IBGDA</td><td>DeepEP, pplx-kernels, Triton-distributed</td></tr>
+        <tr><td>NCCL Device API</td><td>LSA, Multimem, and GIN device calls</td><td>NCCL EP, PyTorch NCCL symmetric memory</td></tr>
+        <tr><td>rocSHMEM and Iris</td><td>SHMEM calls; Triton on a symmetric heap (AMD)</td><td>Iris kernels, Triton-distributed on AMD</td></tr>
+        <tr><td>ThunderKittens PGL</td><td>C++ templates for parallel global layouts</td><td>ParallelKittens, megakernels</td></tr>
+        <tr><td>JAX Pallas</td><td>Remote DMA and semaphores</td><td>Collective matmul</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>Terms</h3>
+  <dl class="gloss">
+    <dt>SM</dt><dd>Streaming multiprocessor. The GPU unit that runs thread blocks.</dd>
+    <dt>NVLS</dt><dd>NVLink SHARP. The NVSwitch does multicast and reduction for a GPU group.</dd>
+    <dt>MNNVL</dt><dd>Multi-node NVLink. One NVLink domain across a rack, for example GB200 NVL72.</dd>
+    <dt>IBGDA</dt><dd>InfiniBand GPUDirect Async. A GPU thread sends RDMA requests to the NIC directly.</dd>
+    <dt>TMA</dt><dd>Tensor Memory Accelerator. A hardware unit that copies tiles asynchronously.</dd>
+    <dt>Symmetric memory</dt><dd>Buffers at the same offset on each GPU, so a kernel can calculate peer addresses.</dd>
+    <dt>One-shot / two-shot</dt><dd>All-reduce in one read phase, or in a reduce-scatter phase plus an all-gather phase.</dd>
+  </dl>
+</section>
+
+<section id="sources">
+  <h2>Sources</h2>
+  <ol class="src">
+    <li><a href="https://github.com/pytorch/pytorch/blob/main/torch/distributed/_symmetric_memory/__init__.py">PyTorch: torch/distributed/_symmetric_memory</a></li>
+    <li><a href="https://github.com/pytorch/pytorch/blob/main/torch/_inductor/fx_passes/micro_pipeline_tp.py">PyTorch Inductor: micro_pipeline_tp.py</a></li>
+    <li><a href="https://arxiv.org/abs/2504.19442">Triton-distributed: Programming Overlapping Kernels on Distributed AI Systems (arXiv 2504.19442)</a></li>
+    <li><a href="https://arxiv.org/html/2511.12500v1">Iris: First-Class Multi-GPU Programming Experience in Triton (arXiv 2511.12500)</a></li>
+    <li><a href="https://hazyresearch.stanford.edu/blog/2025-11-17-pk">ParallelKittens: Simple and Fast Multi-GPU AI Kernels (Hazy Research)</a></li>
+    <li><a href="https://docs.flashinfer.ai/generated/flashinfer.comm.trtllm_allreduce_fusion.html">FlashInfer: trtllm_allreduce_fusion</a></li>
+    <li><a href="https://docs.flashinfer.ai/generated/flashinfer.comm.trtllm_mnnvl_ar.trtllm_mnnvl_fused_allreduce_add_rmsnorm_quant.html">FlashInfer: MNNVL fused all-reduce + add + RMSNorm + quant</a></li>
+    <li><a href="https://docs.vllm.ai/en/latest/design/fusions/">vLLM: Fusion torch.compile passes</a></li>
+    <li><a href="https://arxiv.org/abs/2505.11329v4">TokenWeave: Efficient Compute-Communication Overlap for Distributed LLM Inference (arXiv 2505.11329)</a></li>
+    <li><a href="https://research.perplexity.ai/articles/efficient-and-portable-mixture-of-experts-communication">Perplexity: Efficient and portable mixture-of-experts communication</a></li>
+    <li><a href="https://arxiv.org/abs/2502.19811">Comet: Fine-grained Computation-communication Overlapping for MoE (arXiv 2502.19811)</a></li>
+    <li><a href="https://github.com/deepseek-ai/DeepEP">DeepEP</a> and <a href="https://github.com/deepseek-ai/DeepGEMM">DeepGEMM</a></li>
+    <li><a href="https://github.com/bytedance/flux">ByteDance Flux</a></li>
+    <li><a href="https://arxiv.org/html/2512.22219v1">MPK: A Compiler and Runtime for Mega-Kernelizing Tensor Programs (arXiv 2512.22219)</a></li>
+    <li><a href="https://github.com/NVIDIA/TransformerEngine">NVIDIA Transformer Engine</a></li>
+    <li><a href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/distributed/c10d/symm_mem/CUDASymmetricMemoryOps.cu">PyTorch: CUDASymmetricMemoryOps.cu (multimem all-reduce, all-gather, copy to multicast)</a></li>
+    <li><a href="https://github.com/pytorch/pytorch/blob/main/torch/csrc/distributed/c10d/symm_mem/CUDASymmetricMemory-inl.cuh">PyTorch: CUDASymmetricMemory-inl.cuh (multimem PTX wrappers and barrier)</a></li>
+    <li><a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html">NVIDIA PTX ISA (multimem instructions and multimem addresses)</a></li>
+    <li><a href="https://nvidia.github.io/cccl/unstable/libcudacxx/ptx/instructions/multimem_red.html">CCCL libcu++: multimem.red</a> and <a href="https://nvidia.github.io/cccl/unstable/libcudacxx/ptx/instructions/cp_async_bulk.html">cp.async.bulk (cluster multicast)</a></li>
+  </ol>
+  <footer>Text follows ASD-STE100 rules: short sentences, active voice, present tense, and one topic for each paragraph. Technical names are kept as they appear in each project.</footer>
+</section>
+
+</div>
+
+</body></html>
