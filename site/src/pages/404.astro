@@ -1,19 +1,19 @@
 ---
 import Base from '../layouts/Base.astro';
 ---
-<Base title="Not found">
-  <section class="intro notfound">
-    <h1>Page not found</h1>
-    <p id="nf-msg">That page doesn’t exist (any more). Try the <a href="/">post list</a>.</p>
-  </section>
+<Base title="Page not found" crumbs={[{ label: '404' }]}>
+  <div class="notfound">
+    <p class="nf-code">404</p>
+    <h1 class="page-h">Page not found</h1>
+    <p id="nf-msg" class="page-lede">That page doesn’t exist (any more). Try the search above, or head back to the <a href="/">post list</a>.</p>
+  </div>
   <script is:inline>
-    // Old links sometimes drop the /posts/ prefix or the trailing slash;
-    // suggest the most likely post instead of a dead end.
+    // Old links sometimes drop the /posts/ prefix or keep a date; suggest the likely post.
     (function () {
       var slug = location.pathname.replace(/\/+$/, '').split('/').pop().replace(/\.html$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '');
-      if (!slug) return;
-      var p = document.getElementById('nf-msg');
-      p.innerHTML = 'That page doesn’t exist. Were you looking for <a href="/posts/' + encodeURIComponent(slug) + '/">/posts/' + slug.replace(/</g, '') + '/</a>? Otherwise try the <a href="/">post list</a>.';
+      if (!slug || location.pathname.indexOf('/posts/' + slug) === 0) return;
+      var a = document.createElement('a'); a.href = '/posts/' + encodeURIComponent(slug) + '/'; a.textContent = a.pathname;
+      var p = document.getElementById('nf-msg'); p.textContent = 'That page doesn’t exist. Were you looking for '; p.appendChild(a); p.append('? Otherwise try the search above.');
     })();
   </script>
 </Base>

@@ -1,0 +1,19 @@
+---
+import PostCard from './PostCard.astro';
+import { ICONS } from '../chrome/icons.mjs';
+import type { Post } from '../lib/posts';
+interface Props { posts: Post[]; page: number; pages: number }
+const { posts, page, pages } = Astro.props;
+const href = (n: number) => (n === 1 ? '/' : `/page${n}/`);
+---
+<div class="post-list">
+  {posts.map((p) => <PostCard post={p} />)}
+</div>
+{pages > 1 && (
+  <nav class="pager" aria-label="Pagination">
+    {page > 1 ? <a class="pager-btn" href={href(page - 1)} aria-label="Newer posts"><Fragment set:html={ICONS.left} /></a> : <span class="pager-btn" aria-disabled="true"><Fragment set:html={ICONS.left} /></span>}
+    {Array.from({ length: pages }, (_, i) => i + 1).map((n) =>
+      n === page ? <span class="pager-num" aria-current="page">{n}</span> : <a class="pager-num" href={href(n)}>{n}</a>)}
+    {page < pages ? <a class="pager-btn" href={href(page + 1)} aria-label="Older posts"><Fragment set:html={ICONS.right} /></a> : <span class="pager-btn" aria-disabled="true"><Fragment set:html={ICONS.right} /></span>}
+  </nav>
+)}

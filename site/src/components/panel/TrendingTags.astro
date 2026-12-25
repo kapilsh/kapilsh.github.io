@@ -1,0 +1,10 @@
+---
+import { trendingTags, tagUrl } from '../../lib/posts';
+const tags = await trendingTags(10);
+---
+<section class="panel-sec">
+  <h2 class="panel-h">Trending Tags</h2>
+  <div class="tag-cloud">
+    {tags.map(([t]) => <a class="tag" href={tagUrl(t)}>{t}</a>)}
+  </div>
+</section>

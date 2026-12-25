@@ -1,35 +1,66 @@
 ---
-import { HEAD_TAGS, headerHtml, footerHtml } from '../chrome/chrome.mjs';
+import { HEAD_EARLY, HEAD_STYLES, BODY_END, SPRITE, SITE, sidebarHtml, topbarHtml, footerHtml } from '../chrome/chrome.mjs';
+import RecentlyUpdated from '../components/panel/RecentlyUpdated.astro';
+import TrendingTags from '../components/panel/TrendingTags.astro';
 import '../styles/site.css';
 
-interface Props { title: string; description?: string; wide?: boolean }
-const { title, description = 'Technical blog of Kapil Sharma — GPUs, kernels, PyTorch.', wide = false } = Astro.props;
+interface Crumb { label: string; href?: string }
+interface Props {
+  title: string;
+  description?: string;
+  crumbs?: Crumb[];       // after "Home"; omit on the home page
+  panel?: boolean;        // right-hand panel (Recently Updated, Trending Tags, + slot)
+  wide?: boolean;         // full-width content (visualizer pages)
+  ogType?: 'website' | 'article';
+}
+const { title, description = SITE.description, crumbs = [], panel = true, wide = false, ogType = 'website' } = Astro.props;
 const canonical = new URL(Astro.url.pathname, Astro.site);
-const fullTitle = title === 'Kapil Sharma' ? title : `${title} | Kapil Sharma`;
+const fullTitle = title === SITE.title ? `${SITE.title} — ${SITE.tagline}` : `${title} | ${SITE.title}`;
+const path = Astro.url.pathname;
 ---
 <!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <Fragment set:html={HEAD_TAGS} />
+    <Fragment set:html={HEAD_EARLY} />
+    <Fragment set:html={HEAD_STYLES} />
     <title>{fullTitle}</title>
     <meta name="description" content={description} />
-    <link rel="icon" href="/assets/img/favicons/favicon-32x32.png" sizes="32x32" />
-    <link rel="apple-touch-icon" href="/assets/img/favicons/apple-touch-icon.png" />
+    <meta name="author" content={SITE.author} />
     <link rel="canonical" href={canonical} />
-    <link rel="alternate" type="application/rss+xml" title="Kapil Sharma" href="/feed.xml" />
+    <link rel="alternate" type="application/rss+xml" title={SITE.title} href="/feed.xml" />
+    <meta property="og:site_name" content={SITE.title} />
+    <meta property="og:type" content={ogType} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={new URL(SITE.avatar, Astro.site)} />
+    <meta name="twitter:card" content="summary" />
     <meta name="twitter:site" content="@kapil_sh_" />
+    <meta name="theme-color" content="#f6f4ee" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
     <slot name="head" />
   </head>
   <body>
-    <Fragment set:html={headerHtml(Astro.url.pathname)} />
-    <main class:list={['page', { wide }]}>
-      <slot />
-    </main>
-    <Fragment set:html={footerHtml()} />
+    <Fragment set:html={SPRITE} />
+    <Fragment set:html={sidebarHtml(path)} />
+    <div class="ks-main">
+      <Fragment set:html={topbarHtml(crumbs)} />
+      <div class:list={['layout', { 'no-panel': !panel || wide, wide }]}>
+        <main id="main" class="content">
+          <slot />
+        </main>
+        {panel && !wide && (
+          <aside class="panel" aria-label="Sidebar panel">
+            <RecentlyUpdated />
+            <TrendingTags />
+            <slot name="panel" />
+          </aside>
+        )}
+      </div>
+      <Fragment set:html={footerHtml()} />
+    </div>
+    <Fragment set:html={BODY_END} />
   </body>
 </html>

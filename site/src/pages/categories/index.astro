@@ -1,0 +1,30 @@
+---
+import Base from '../../layouts/Base.astro';
+import { allPosts, categoryUrl, groupBy } from '../../lib/posts';
+import { ICONS } from '../../chrome/icons.mjs';
+// Chirpy groups by the first category; later ones are sub-categories.
+const tops = new Map<string, Set<string>>();
+for (const p of await allPosts()) {
+  const [top, ...subs] = p.data.categories;
+  if (!top) continue;
+  const s = tops.get(top) ?? tops.set(top, new Set()).get(top)!;
+  subs.forEach((c) => s.add(c));
+}
+const counts = await groupBy('categories');
+const n = (c: string) => counts.get(c)?.length ?? 0;
+---
+<Base title="Categories" crumbs={[{ label: 'Categories' }]}>
+  <h1 class="page-h">Categories</h1>
+  <div class="cat-grid">
+    {[...tops.entries()].sort((a, b) => n(b[0]) - n(a[0])).map(([top, subs]) => (
+      <section class="cat-card">
+        <a class="cat-top" href={categoryUrl(top)}><Fragment set:html={ICONS.folder} /><span>{top}</span><span class="count">{n(top)} posts</span></a>
+        {subs.size > 0 && (
+          <ul class="cat-subs">
+            {[...subs].sort().map((c) => <li><a href={categoryUrl(c)}>{c}</a><span class="count">{n(c)}</span></li>)}
+          </ul>
+        )}
+      </section>
+    ))}
+  </div>
+</Base>

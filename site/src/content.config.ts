@@ -19,6 +19,7 @@ const posts = defineCollection({
     math: z.boolean().default(false),
     draft: z.boolean().default(false),
     author: z.string().optional(),
+    last_modified_at: z.coerce.date().optional(),
   }),
 });
 

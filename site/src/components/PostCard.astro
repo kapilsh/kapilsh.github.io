@@ -1,0 +1,19 @@
+---
+import { postUrl, fmtDate, readingMinutes, type Post } from '../lib/posts';
+import { ICONS } from '../chrome/icons.mjs';
+interface Props { post: Post; showPin?: boolean }
+const { post, showPin = true } = Astro.props;
+const d = post.data;
+---
+<article class="post-card">
+  <a class="post-card-link" href={postUrl(post)}>
+    <h2 class="post-card-title">{d.title}</h2>
+    {d.description && <p class="post-card-desc">{d.description}</p>}
+    <div class="post-card-meta">
+      <span class="meta-item"><Fragment set:html={ICONS.calendar} /><time datetime={d.date.toISOString()}>{fmtDate(d.date)}</time></span>
+      {d.categories.length > 0 && <span class="meta-item"><Fragment set:html={ICONS.folder} />{d.categories.join(', ')}</span>}
+      <span class="meta-item"><Fragment set:html={ICONS.clock} />{readingMinutes(post.body)} min read</span>
+      {showPin && d.pin && <span class="pin" title="Pinned" aria-label="Pinned"><Fragment set:html={ICONS.pin} /></span>}
+    </div>
+  </a>
+</article>

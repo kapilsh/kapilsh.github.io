@@ -1,0 +1,11 @@
+---
+// Full-width page for the standalone visualizers. The body is the old
+// _tabs/<name>.md content verbatim (pure HTML/CSS/JS), not run through Markdown.
+import Base from './Base.astro';
+interface Props { title: string; description: string; html: string }
+const { title, description, html } = Astro.props;
+---
+<Base title={title} description={description} crumbs={[{ label: title }]} wide>
+  <h1 class="page-h">{title}</h1>
+  <div class="tool-body"><Fragment set:html={html} /></div>
+</Base>

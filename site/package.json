@@ -12,10 +12,15 @@
     "@astrojs/mdx": "^4.3.14",
     "@astrojs/rss": "^4.0.20",
     "@astrojs/sitemap": "^3.7.8",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
+    "@fontsource-variable/source-sans-3": "^5.3.2",
     "astro": "^5.18.2",
+    "hast-util-from-html": "^2.1.0",
     "katex": "^0.19.1",
+    "lucide-static": "^0.469.0",
     "rehype-katex": "^7.0.1",
     "remark-math": "^6.0.0",
+    "simple-icons": "^13.21.0",
     "unist-util-visit": "^5.2.0"
   }
 }

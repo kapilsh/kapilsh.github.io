@@ -17,28 +17,31 @@ const inScope = (u) => !only || only.some((p) => u.startsWith(p));
 
 const m = JSON.parse(fs.readFileSync('url-manifest.json', 'utf8'));
 const redirects = fs.existsSync('redirects.json') ? JSON.parse(fs.readFileSync('redirects.json', 'utf8')) : {};
+const exc = fs.existsSync('url-exceptions.json') ? JSON.parse(fs.readFileSync('url-exceptions.json', 'utf8')) : {};
+const retired = exc.retired || {};
+const okAnchor = (u, a) => (exc.anchors?.[u]?.ids || []).includes(a);
 const DIST = 'dist';
 const fileFor = (u) => path.join(DIST, u.endsWith('/') ? u + 'index.html' : u);
 const ids = (html) => new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((x) => x[1]));
 
-const missing = [], redirected = [], anchorLoss = [];
+const missing = [], redirected = [], anchorLoss = [], gone = [];
 let okPages = 0, okFiles = 0;
 for (const [url, anchors] of Object.entries(m.pages)) {
   if (!inScope(url)) continue;
   const f = fileFor(url);
-  if (!fs.existsSync(f)) { (redirects[url] ? redirected : missing).push(url); continue; }
+  if (!fs.existsSync(f)) { (retired[url] ? gone : redirects[url] ? redirected : missing).push(url); continue; }
   okPages++;
   const have = ids(fs.readFileSync(f, 'utf8'));
-  const lost = anchors.filter((a) => !have.has(a));
+  const lost = anchors.filter((a) => !have.has(a) && !okAnchor(url, a));
   if (lost.length) anchorLoss.push([url, lost]);
 }
 for (const url of m.files) {
   if (!inScope(url)) continue;
   if (fs.existsSync(fileFor(url))) okFiles++;
-  else (redirects[url] ? redirected : missing).push(url);
+  else (retired[url] ? gone : redirects[url] ? redirected : missing).push(url);
 }
 
-console.log(`pages ok: ${okPages}   files ok: ${okFiles}   redirected: ${redirected.length}   missing: ${missing.length}   pages with lost anchors: ${anchorLoss.length}`);
+console.log(`pages ok: ${okPages}   files ok: ${okFiles}   redirected: ${redirected.length}   retired: ${gone.length}   missing: ${missing.length}   pages with lost anchors: ${anchorLoss.length}`);
 if (missing.length) console.log('\nMISSING\n  ' + missing.slice(0, 60).join('\n  ') + (missing.length > 60 ? `\n  … +${missing.length - 60} more` : ''));
 for (const [u, lost] of anchorLoss) console.log(`\nLOST ANCHORS ${u}\n  #` + lost.join('\n  #'));
 if (strict && (missing.length || anchorLoss.length)) process.exit(1);

@@ -1,23 +1,9 @@
 ---
-import { getCollection } from 'astro:content';
 import Base from '../layouts/Base.astro';
-const posts = (await getCollection('posts', (p) => !p.data.draft))
-  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
-const fmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+import HomeList from '../components/HomeList.astro';
+import { page } from '../lib/paging';
+const { posts, pages } = await page(1);
 ---
 <Base title="Kapil Sharma">
-  <section class="intro">
-    <h1>Making GPUs Go Brrr</h1>
-    <p>Kernels, compilers and distributed training — notes from working on PyTorch at Meta.</p>
-  </section>
-  <div class="cards">
-    {posts.map((p) => (
-      <a class="card" href={`/posts/${p.id}/`}>
-        <span class="kind">{fmt.format(p.data.date)}</span>
-        <h2>{p.data.title}</h2>
-        {p.data.description && <p>{p.data.description}</p>}
-        <div class="chips">{p.data.tags.map((t) => <span class="chip">{t}</span>)}</div>
-      </a>
-    ))}
-  </div>
+  <HomeList posts={posts} page={1} pages={pages} />
 </Base>

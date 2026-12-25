@@ -1,34 +1,99 @@
 ---
-import { getCollection, render } from 'astro:content';
+import { render } from 'astro:content';
 import Base from '../../layouts/Base.astro';
+import Toc from '../../components/panel/Toc.astro';
+import { allPosts, related, neighbours, postUrl, tagUrl, categoryUrl, fmtDate, readingMinutes, updated } from '../../lib/posts';
+import { ICONS } from '../../chrome/icons.mjs';
+import { SITE } from '../../chrome/chrome.mjs';
 import 'katex/dist/katex.min.css';
 
 export async function getStaticPaths() {
-  const posts = await getCollection('posts', (p) => !p.data.draft);
-  return posts.map((post) => ({ params: { slug: post.id }, props: { post } }));
+  return (await allPosts()).map((post) => ({ params: { slug: post.id }, props: { post } }));
 }
 const { post } = Astro.props;
+const d = post.data;
 const { Content, headings } = await render(post);
-const toc = headings.filter((h) => h.depth === 2 || h.depth === 3);
-const fmt = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const lastmod = updated(post);
+const showUpdated = d.last_modified_at && fmtDate(lastmod) !== fmtDate(d.date);
+const more = await related(post);
+const { newer, older } = await neighbours(post);
+const url = new URL(postUrl(post), Astro.site).href;
+const share = [
+  { label: 'Share on X', icon: 'x', href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(d.title)}&url=${encodeURIComponent(url)}` },
+  { label: 'Share on LinkedIn', icon: 'linkedin', href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}` },
+];
 ---
-<Base title={post.data.title} description={post.data.description}>
-  <div class="post-grid">
-    <article>
-      <header class="post-head">
-        <h1>{post.data.title}</h1>
-        <div class="meta">
-          <time datetime={post.data.date.toISOString()}>{fmt.format(post.data.date)}</time>
-          <span class="chips">{post.data.tags.map((t) => <span class="chip">{t}</span>)}</span>
+<Base title={d.title} description={d.description} crumbs={[{ label: d.title }]} ogType="article">
+  <Fragment slot="head">
+    <meta property="article:published_time" content={d.date.toISOString()} />
+    <meta property="article:modified_time" content={lastmod.toISOString()} />
+    {d.tags.map((t) => <meta property="article:tag" content={t} />)}
+  </Fragment>
+
+  <article class="post">
+    <header class="post-head">
+      <h1>{d.title}</h1>
+      {d.description && <p class="post-desc">{d.description}</p>}
+      <div class="post-meta">
+        <div class="post-meta-row">
+          <span>Posted <time datetime={d.date.toISOString()}><b>{fmtDate(d.date)}</b></time></span>
+          {showUpdated && <span class="dot">·</span>}
+          {showUpdated && <span>Updated <time datetime={lastmod.toISOString()}><b>{fmtDate(lastmod)}</b></time></span>}
         </div>
-      </header>
-      <div class="prose"><Content /></div>
-    </article>
-    {toc.length > 2 && (
-      <aside class="toc" aria-label="On this page">
-        <h2>On this page</h2>
-        <ol>{toc.map((h) => <li class={`d${h.depth}`}><a href={`#${h.slug}`}>{h.text}</a></li>)}</ol>
-      </aside>
-    )}
-  </div>
+        <div class="post-meta-row spread">
+          <span>By <b>{SITE.author}</b></span>
+          <span><b>{readingMinutes(post.body)} min</b> read</span>
+        </div>
+      </div>
+    </header>
+
+    <Toc headings={headings} variant="inline" />
+
+    <div class="prose"><Content /></div>
+
+    <footer class="post-foot">
+      <div class="post-tax">
+        {d.categories.length > 0 && (
+          <div class="tax-row"><Fragment set:html={ICONS.folder} />
+            {d.categories.map((c, i) => <>{i > 0 && ', '}<a href={categoryUrl(c)}>{c}</a></>)}
+          </div>
+        )}
+        {d.tags.length > 0 && (
+          <div class="tax-row"><Fragment set:html={ICONS.tag} />
+            <span class="tag-cloud">{d.tags.map((t) => <a class="tag" href={tagUrl(t)}>{t}</a>)}</span>
+          </div>
+        )}
+      </div>
+      <div class="post-share">
+        <span class="license">This post is licensed under <a href="https://creativecommons.org/licenses/by/4.0/" rel="license">CC BY 4.0</a> by the author.</span>
+        <span class="share">
+          <span class="share-label">Share</span>
+          {share.map((s) => <a class="share-btn" href={s.href} target="_blank" rel="noopener noreferrer" aria-label={s.label} title={s.label}><Fragment set:html={ICONS[s.icon]} /></a>)}
+          <button type="button" class="share-btn" data-copy-link aria-label="Copy link" title="Copy link"><Fragment set:html={ICONS.link} /><Fragment set:html={ICONS.check} /></button>
+        </span>
+      </div>
+    </footer>
+  </article>
+
+  {more.length > 0 && (
+    <section class="related" aria-labelledby="related-h">
+      <h2 id="related-h" class="section-h">Further Reading</h2>
+      <div class="related-grid">
+        {more.map((p) => (
+          <a class="related-card" href={postUrl(p)}>
+            <time>{fmtDate(p.data.date)}</time>
+            <h3>{p.data.title}</h3>
+            {p.data.description && <p>{p.data.description}</p>}
+          </a>
+        ))}
+      </div>
+    </section>
+  )}
+
+  <nav class="post-nav" aria-label="Post navigation">
+    {older ? <a class="post-nav-btn" href={postUrl(older)}><span class="lbl"><Fragment set:html={ICONS.left} />Older</span><span class="ttl">{older.data.title}</span></a> : <span class="post-nav-btn disabled"><span class="lbl">Older</span><span class="ttl">—</span></span>}
+    {newer ? <a class="post-nav-btn next" href={postUrl(newer)}><span class="lbl">Newer<Fragment set:html={ICONS.right} /></span><span class="ttl">{newer.data.title}</span></a> : <span class="post-nav-btn next disabled"><span class="lbl">Newer</span><span class="ttl">—</span></span>}
+  </nav>
+
+  <Fragment slot="panel"><Toc headings={headings} /></Fragment>
 </Base>

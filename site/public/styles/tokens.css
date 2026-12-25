@@ -7,6 +7,11 @@
    keep their look. Artifacts may still define content-specific variables
    (e.g. --host, --dist); only the shared names below are owned here.
    ───────────────────────────────────────────────────────────────────────── */
+/* Self-hosted variable fonts (SIL OFL) — shared by blog and artifacts. */
+@font-face { font-family: "Source Sans 3"; font-style: normal; font-weight: 200 900; font-display: swap; src: url(/fonts/source-sans-3.woff2) format("woff2"); }
+@font-face { font-family: "Source Sans 3"; font-style: italic; font-weight: 200 900; font-display: swap; src: url(/fonts/source-sans-3-italic.woff2) format("woff2"); }
+@font-face { font-family: "JetBrains Mono"; font-style: normal; font-weight: 100 800; font-display: swap; src: url(/fonts/jetbrains-mono.woff2) format("woff2"); }
+
 :root {
   --bg: #f6f4ee; --paper: #fffdf8; --ink: #1d1f23; --ink2: #4a4e57; --mute: #7b808a;
   --line: #d9d4c7; --line2: #e9e5da;
@@ -16,8 +21,11 @@
   --warn: #a23b1a;   --warn-soft: #f8e1d8;
   --code-bg: #f0ece2;
   --shadow: 0 1px 0 rgba(0,0,0,.04), 0 6px 24px -12px rgba(0,0,0,.18);
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: "Source Sans 3", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* shell */
+  --side-bg: #eeebe3; --side-ink: #2a2d33; --side-mute: #6f747d; --side-line: #dcd7ca; --side-hover: #e4e0d5;
+  --brand: #76b900;
   /* aliases used by older artifacts */
   --surface: var(--paper); --sunk: var(--bg); --muted: var(--mute);
   --line-strong: var(--line); --body: var(--sans); --display: var(--sans);
@@ -32,6 +40,7 @@
     --ok: #8fcf6a;     --ok-soft: #1c2b14;
     --warn: #f08a68;   --warn-soft: #3a1d14;
     --code-bg: #20242a;
+    --side-bg: #0d0f12; --side-ink: #d9d7d1; --side-mute: #8a8f98; --side-line: #23272d; --side-hover: #1a1d22;
     --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
     color-scheme: dark;
   }
@@ -44,6 +53,7 @@
   --ok: #8fcf6a;     --ok-soft: #1c2b14;
   --warn: #f08a68;   --warn-soft: #3a1d14;
   --code-bg: #20242a;
+  --side-bg: #0d0f12; --side-ink: #d9d7d1; --side-mute: #8a8f98; --side-line: #23272d; --side-hover: #1a1d22;
   --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
   color-scheme: dark;
 }

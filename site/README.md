@@ -20,13 +20,16 @@ GitHub Pages 301s them to the slash form in production.
 | Path | What |
 |---|---|
 | `public/styles/tokens.css` | **The** design tokens (palette, fonts, light/dark). Blog, viz and artifacts all use it. |
-| `public/styles/chrome.css`, `src/chrome/chrome.mjs` | Header/footer — same markup on blog pages and artifacts. |
-| `public/scripts/theme.js` | One theme toggle; key `ks:theme` (reads the old `osf:theme`). |
+| `public/styles/chrome.css`, `src/chrome/chrome.mjs` | Shell — sidebar, topbar, search, footer. Same markup on blog pages and artifacts (where the sidebar is a drawer). |
+| `public/scripts/theme-init.js`, `public/scripts/site.js` | Light/dark/system theme (key `ks:theme`, reads the old `osf:theme`), drawer, search, contents scroll-spy, code copy. |
+| `src/lib/posts.ts` | Post ordering (pinned first), Jekyll-compatible tag/category slugs, related posts, read time. |
+| `src/tools/` | MXFP4 / RoPE visualizer pages, verbatim from the old `_tabs/`. |
+| `public/sw.min.js` | Kill switch for the old Chirpy PWA service worker. |
 | `src/content/posts/` | Posts, Jekyll filenames kept. `YYYY-MM-DD-slug.md` → `/posts/slug/`. |
 | `src/components/viz/` | Reusable interactive figures, imported from `.mdx` posts. |
 | `artifacts/<slug>/` | Raw Claude-generated HTML + `meta.json`. Served at `/claude-artifacts/<slug>/`. |
 | `src/plugins/remark-callouts.mjs` | `{: .prompt-*}` (legacy) and `> [!NOTE]` callouts. |
-| `src/integrations/artifacts.mjs` | Copies artifacts, injecting shared theme + header. |
+| `src/integrations/static-mounts.mjs` | Serves `../assets` at `/assets/` (in place until cutover) and `artifacts/` at `/claude-artifacts/` with the shell injected. |
 
 ## Adding things
 
@@ -38,5 +41,5 @@ GitHub Pages 301s them to the slash form in production.
 
 `url-manifest.json` is a snapshot of every URL (and heading anchor) the old site serves
 (`node scripts/make-manifest.mjs ../_site ../../claude-artifacts/docs`). `check:urls` fails on
-anything missing that isn't in `redirects.json`. Regenerate the manifest from a fresh Jekyll
+anything missing that isn't in `redirects.json` or `url-exceptions.json`. Regenerate the manifest from a fresh Jekyll
 build before cutover.

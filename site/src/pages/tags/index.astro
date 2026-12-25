@@ -1,0 +1,11 @@
+---
+import Base from '../../layouts/Base.astro';
+import { groupBy, tagUrl } from '../../lib/posts';
+const tags = [...(await groupBy('tags')).entries()].sort((a, b) => a[0].localeCompare(b[0], 'en', { sensitivity: 'base' }));
+---
+<Base title="Tags" crumbs={[{ label: 'Tags' }]}>
+  <h1 class="page-h">Tags</h1>
+  <div class="tag-index">
+    {tags.map(([t, ps]) => <a class="tag big" href={tagUrl(t)}>{t}<span class="count">{ps.length}</span></a>)}
+  </div>
+</Base>

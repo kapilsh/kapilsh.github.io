@@ -1,0 +1,23 @@
+---
+import Base from '../layouts/Base.astro';
+import { allPosts, postUrl } from '../lib/posts';
+const years = new Map<number, Awaited<ReturnType<typeof allPosts>>>();
+for (const p of await allPosts()) { const y = p.data.date.getUTCFullYear(); (years.get(y) ?? years.set(y, []).get(y)!).push(p); }
+const day = (d: Date) => String(d.getUTCDate()).padStart(2, '0');
+const mon = (d: Date) => d.toLocaleString('en-US', { month: 'short', timeZone: 'UTC' });
+---
+<Base title="Archives" crumbs={[{ label: 'Archives' }]}>
+  <h1 class="page-h">Archives</h1>
+  <div class="timeline">
+    {[...years.entries()].map(([y, ps]) => (
+      <section class="tl-year">
+        <h2 class="tl-y">{y}<span class="count">{ps.length}</span></h2>
+        <ul>
+          {ps.map((p) => (
+            <li><time datetime={p.data.date.toISOString()}><b>{day(p.data.date)}</b> {mon(p.data.date)}</time><a href={postUrl(p)}>{p.data.title}</a></li>
+          ))}
+        </ul>
+      </section>
+    ))}
+  </div>
+</Base>
