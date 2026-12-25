@@ -1,0 +1,19 @@
+---
+import Base from '../layouts/Base.astro';
+---
+<Base title="Not found">
+  <section class="intro notfound">
+    <h1>Page not found</h1>
+    <p id="nf-msg">That page doesn’t exist (any more). Try the <a href="/">post list</a>.</p>
+  </section>
+  <script is:inline>
+    // Old links sometimes drop the /posts/ prefix or the trailing slash;
+    // suggest the most likely post instead of a dead end.
+    (function () {
+      var slug = location.pathname.replace(/\/+$/, '').split('/').pop().replace(/\.html$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '');
+      if (!slug) return;
+      var p = document.getElementById('nf-msg');
+      p.innerHTML = 'That page doesn’t exist. Were you looking for <a href="/posts/' + encodeURIComponent(slug) + '/">/posts/' + slug.replace(/</g, '') + '/</a>? Otherwise try the <a href="/">post list</a>.';
+    })();
+  </script>
+</Base>

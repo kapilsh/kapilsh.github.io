@@ -1,0 +1,7 @@
+---
+// emgithub.com code embed. Its script uses document.write, so it must stay a
+// classic inline <script> where it appears (is:inline stops Astro hoisting it).
+interface Props { src: string }
+const { src } = Astro.props;
+---
+<div class="gh-embed"><script is:inline src={src}></script></div>

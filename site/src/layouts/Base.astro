@@ -1,0 +1,35 @@
+---
+import { HEAD_TAGS, headerHtml, footerHtml } from '../chrome/chrome.mjs';
+import '../styles/site.css';
+
+interface Props { title: string; description?: string; wide?: boolean }
+const { title, description = 'Technical blog of Kapil Sharma — GPUs, kernels, PyTorch.', wide = false } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const fullTitle = title === 'Kapil Sharma' ? title : `${title} | Kapil Sharma`;
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <Fragment set:html={HEAD_TAGS} />
+    <title>{fullTitle}</title>
+    <meta name="description" content={description} />
+    <link rel="icon" href="/assets/img/favicons/favicon-32x32.png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/assets/img/favicons/apple-touch-icon.png" />
+    <link rel="canonical" href={canonical} />
+    <link rel="alternate" type="application/rss+xml" title="Kapil Sharma" href="/feed.xml" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta name="twitter:site" content="@kapil_sh_" />
+    <slot name="head" />
+  </head>
+  <body>
+    <Fragment set:html={headerHtml(Astro.url.pathname)} />
+    <main class:list={['page', { wide }]}>
+      <slot />
+    </main>
+    <Fragment set:html={footerHtml()} />
+  </body>
+</html>

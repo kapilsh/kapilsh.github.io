@@ -1,0 +1,22 @@
+/* Site chrome (header + footer). Shared verbatim by blog pages and artifacts,
+   so every class is prefixed `ks-` to stay clear of artifact styles. */
+.ks-top{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--bg) 90%,transparent);
+  -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border-bottom:1px solid var(--line2);
+  padding-top:env(safe-area-inset-top,0px);font-family:var(--sans)}
+.ks-top .ks-in{max-width:1240px;margin:0 auto;padding:10px max(16px,env(safe-area-inset-left,0px));
+  display:flex;align-items:center;gap:6px 18px;flex-wrap:wrap;font-size:.9rem;line-height:1.3}
+.ks-top a{text-decoration:none;color:var(--ink2);transition:color .15s}
+.ks-top a:hover,.ks-top a[aria-current="page"]{color:var(--accent)}
+.ks-brand{display:flex;align-items:baseline;gap:8px;font-weight:650;color:var(--ink)!important;letter-spacing:-.01em}
+.ks-brand small{font-weight:400;color:var(--mute);font-size:.8rem}
+.ks-nav{display:flex;gap:16px;flex-wrap:wrap}
+.ks-sp{flex:1}
+.ks-theme{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;
+  padding:5px 11px;font:inherit;font-size:.84rem;cursor:pointer}
+.ks-theme:hover{border-color:var(--accent)}
+.ks-foot{border-top:1px solid var(--line2);margin-top:64px;font-family:var(--sans)}
+.ks-foot .ks-in{max-width:1240px;margin:0 auto;padding:24px max(16px,env(safe-area-inset-left,0px));
+  display:flex;gap:8px 20px;flex-wrap:wrap;color:var(--mute);font-size:.85rem}
+.ks-foot a{color:var(--mute)}
+.ks-foot a:hover{color:var(--accent)}
+@media (max-width:560px){.ks-brand small,.ks-theme-label{display:none}.ks-top .ks-in{flex-wrap:nowrap;gap:14px}.ks-nav{gap:14px}}

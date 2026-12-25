@@ -1,0 +1,49 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   Site design tokens — the ONE source of truth for colour, type and theme.
+   Used by the blog (Astro layouts), the in-post visualizations, and every
+   raw HTML artifact under /claude-artifacts/ (injected at build time).
+
+   Derived from the claude-artifacts design system so existing artifacts
+   keep their look. Artifacts may still define content-specific variables
+   (e.g. --host, --dist); only the shared names below are owned here.
+   ───────────────────────────────────────────────────────────────────────── */
+:root {
+  --bg: #f6f4ee; --paper: #fffdf8; --ink: #1d1f23; --ink2: #4a4e57; --mute: #7b808a;
+  --line: #d9d4c7; --line2: #e9e5da;
+  --accent: #c2410c; --accent-soft: #fbe6da;
+  --cool: #0e7490;   --cool-soft: #d8eef2;
+  --ok: #3f7d20;     --ok-soft: #e3f0d8;
+  --warn: #a23b1a;   --warn-soft: #f8e1d8;
+  --code-bg: #f0ece2;
+  --shadow: 0 1px 0 rgba(0,0,0,.04), 0 6px 24px -12px rgba(0,0,0,.18);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* aliases used by older artifacts */
+  --surface: var(--paper); --sunk: var(--bg); --muted: var(--mute);
+  --line-strong: var(--line); --body: var(--sans); --display: var(--sans);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+    --line: #33373e; --line2: #262a30;
+    --accent: #ff8a4c; --accent-soft: #3a2418;
+    --cool: #4cc3d9;   --cool-soft: #14323a;
+    --ok: #8fcf6a;     --ok-soft: #1c2b14;
+    --warn: #f08a68;   --warn-soft: #3a1d14;
+    --code-bg: #20242a;
+    --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+  --line: #33373e; --line2: #262a30;
+  --accent: #ff8a4c; --accent-soft: #3a2418;
+  --cool: #4cc3d9;   --cool-soft: #14323a;
+  --ok: #8fcf6a;     --ok-soft: #1c2b14;
+  --warn: #f08a68;   --warn-soft: #3a1d14;
+  --code-bg: #20242a;
+  --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  color-scheme: dark;
+}
