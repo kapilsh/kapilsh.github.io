@@ -13,7 +13,7 @@ const items = (await getCollection('artifacts')).sort((a, b) => a.data.title.loc
         <span class="artifact-kind">{a.data.kind}</span>
         <h2>{a.data.title}<Fragment set:html={ICONS.external} /></h2>
         <p>{a.data.description}</p>
-        <div class="tag-cloud">{a.data.tags.map((t) => <span class="tag static">{t}</span>)}</div>
+        <div class="tag-cloud">{a.data.tags.map((t) => <span class="ks-tag static">{t}</span>)}</div>
       </a>
     ))}
   </div>

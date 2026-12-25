@@ -55,7 +55,7 @@ const path = canonicalPath ?? Astro.url.pathname;
           <slot />
         </main>
         {panel && !wide && (
-          <aside class="panel" aria-label="Sidebar panel">
+          <aside class="ks-panel" aria-label="Sidebar panel">
             <RecentlyUpdated />
             <TrendingTags />
             <slot name="panel" />

@@ -29,7 +29,7 @@ const link = (p?: typeof post) => p && { href: postUrl(p), title: p.data.title }
   <article class="post">
     <ArticleHeader title={d.title} description={d.description} date={d.date} updated={d.last_modified_at} minutes={readingMinutes(post.body)} />
     <Toc headings={headings} variant="inline" />
-    <div class="prose"><Content /></div>
+    <div class="ks-prose"><Content /></div>
     <ArticleFooter title={d.title} url={new URL(postUrl(post), Astro.site).href}
       categories={d.categories.map((c) => ({ label: c, href: categoryUrl(c) }))}
       tags={d.tags.map((t) => ({ label: t, href: tagUrl(t) }))} />

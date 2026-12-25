@@ -5,7 +5,7 @@ const { headings, variant = 'panel' } = Astro.props;
 const items = headings.filter((h) => h.depth === 2 || h.depth === 3);
 ---
 {items.length > 1 && (variant === 'panel' ? (
-  <section class="panel-sec toc" data-toc>
+  <section class="panel-sec ks-toc" data-toc>
     <h2 class="panel-h">Contents</h2>
     <ol class="toc-scroll">
       {items.map((h) => <li class={`d${h.depth}`}><a href={`#${h.slug}`}>{h.text}</a></li>)}

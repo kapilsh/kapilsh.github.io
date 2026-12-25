@@ -18,7 +18,7 @@ const share = [
     )}
     {tags.length > 0 && (
       <div class="tax-row"><Fragment set:html={ICONS.tag} />
-        <span class="tag-cloud">{tags.map((t) => t.href ? <a class="tag" href={t.href}>{t.label}</a> : <span class="tag">{t.label}</span>)}</span>
+        <span class="tag-cloud">{tags.map((t) => t.href ? <a class="ks-tag" href={t.href}>{t.label}</a> : <span class="ks-tag">{t.label}</span>)}</span>
       </div>
     )}
   </div>

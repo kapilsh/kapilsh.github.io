@@ -54,6 +54,14 @@ export function scopeCss(css) {
       });
       if (!rule.nodes.length) rule.remove();
     }
+    // Text fills the post column like a post does: drop reading-measure caps
+    // (ch/em/rem) and page-container caps (≥ 600px). Small fixed widths
+    // (tooltips, chips) and max-width:100% stay.
+    rule.walkDecls(/^(max-width|max-inline-size)$/, (d) => {
+      const v = d.value.trim();
+      const px = v.match(/^(\d+(?:\.\d+)?)px$/);
+      if (/^\d+(\.\d+)?(ch|em|rem)$/.test(v) || (px && +px[1] >= 600)) d.remove();
+    });
     // sticky at the very top would slide under the site topbar
     if (rule.nodes?.some((d) => d.prop === 'position' && /sticky/.test(d.value))) {
       rule.walkDecls('top', (d) => { if (/^0(px)?$/.test(d.value.trim())) d.value = 'calc(var(--ks-top-h) + 12px)'; });

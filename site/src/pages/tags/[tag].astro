@@ -8,6 +8,6 @@ export async function getStaticPaths() {
 const { name, posts } = Astro.props;
 ---
 <Base title={name} crumbs={[{ label: 'Tags', href: '/tags/' }, { label: name }]}>
-  <h1 class="page-h"><span class="page-h-kind">Tag</span>{name}<span class="count">{posts.length}</span></h1>
+  <h1 class="page-h"><span class="page-h-kind">Tag</span>{name}<span class="ks-count">{posts.length}</span></h1>
   <PostRows posts={posts} />
 </Base>

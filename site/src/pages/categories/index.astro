@@ -18,10 +18,10 @@ const n = (c: string) => counts.get(c)?.length ?? 0;
   <div class="cat-grid">
     {[...tops.entries()].sort((a, b) => n(b[0]) - n(a[0])).map(([top, subs]) => (
       <section class="cat-card">
-        <a class="cat-top" href={categoryUrl(top)}><Fragment set:html={ICONS.folder} /><span>{top}</span><span class="count">{n(top)} posts</span></a>
+        <a class="cat-top" href={categoryUrl(top)}><Fragment set:html={ICONS.folder} /><span>{top}</span><span class="ks-count">{n(top)} posts</span></a>
         {subs.size > 0 && (
           <ul class="cat-subs">
-            {[...subs].sort().map((c) => <li><a href={categoryUrl(c)}>{c}</a><span class="count">{n(c)}</span></li>)}
+            {[...subs].sort().map((c) => <li><a href={categoryUrl(c)}>{c}</a><span class="ks-count">{n(c)}</span></li>)}
           </ul>
         )}
       </section>

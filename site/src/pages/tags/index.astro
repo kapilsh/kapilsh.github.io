@@ -6,6 +6,6 @@ const tags = [...(await groupBy('tags')).entries()].sort((a, b) => a[0].localeCo
 <Base title="Tags" crumbs={[{ label: 'Tags' }]}>
   <h1 class="page-h">Tags</h1>
   <div class="tag-index">
-    {tags.map(([t, ps]) => <a class="tag big" href={tagUrl(t)}>{t}<span class="count">{ps.length}</span></a>)}
+    {tags.map(([t, ps]) => <a class="ks-tag ks-big" href={tagUrl(t)}>{t}<span class="ks-count">{ps.length}</span></a>)}
   </div>
 </Base>
