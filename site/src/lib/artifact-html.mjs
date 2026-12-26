@@ -5,7 +5,8 @@
 //
 // What changes, and why:
 //   • Its own section nav (nav.index / nav.toc) → becomes the site Contents
-//     panel (scroll-spy included); the nav is removed from the body.
+//     panel (scroll-spy included); the nav itself stays in the DOM, hidden,
+//     because the artifact's own scripts may depend on it.
 //   • Its hero eyebrow / h1 / lede → become the post header; removed from body.
 //   • Its <style> → scoped under `.artifact`. Shared design tokens (--bg,
 //     --ink, --accent, fonts…) are dropped so the site's values win; its own
@@ -113,8 +114,11 @@ export function transformArtifact(html) {
   const nav = body.querySelector(NAV_SEL);
   if (nav) {
     toc = [...nav.querySelectorAll('a[href^="#"]')].map((a) => ({ slug: decodeURIComponent(a.getAttribute('href').slice(1)), text: cleanTocText(a), depth: 2 }));
+    // Hidden, not removed: artifact scripts often drive their own scroll-spy
+    // from this nav (e.g. links[id].classList…) and would throw without it.
+    nav.setAttribute('hidden', '');
+    nav.classList.add('artifact-legacy-nav');
     const parent = nav.parentElement;
-    nav.remove();
     if (parent && parent !== body) parent.classList.add('artifact-unshell');
   }
   if (!toc.length) {
@@ -137,12 +141,12 @@ export function transformArtifact(html) {
   }
 
   const plain = body.cloneNode(true);
-  plain.querySelectorAll('script, style, .artifact-legacy-bar').forEach((e) => e.remove());
+  plain.querySelectorAll('script, style, .artifact-legacy-bar, .artifact-legacy-nav').forEach((e) => e.remove());
   const words = text(plain).split(' ').length;
   const figures = body.querySelectorAll('svg[viewBox], canvas, figure').length;
   return {
     header, toc, words, figures, bodyAttrs, bodyClass,
-    css: scopeCss(css) + `\n${ROOT} .artifact-legacy-bar{display:none!important}\n/* the post header replaces the hero's title block; drop the space it left */\n${ROOT} .hero, ${ROOT} main, ${ROOT} .artifact-unshell{padding-top:0!important;margin-top:0!important}\n${ROOT} main, ${ROOT} .artifact-unshell{padding-bottom:0!important}\n${ROOT} .artifact-unshell{display:block!important;max-width:none!important;margin-inline:0!important;padding-inline:0!important;grid-template-columns:none!important}`,
+    css: scopeCss(css) + `\n${ROOT} .artifact-legacy-bar, ${ROOT} .artifact-legacy-nav{display:none!important}\n/* the post header replaces the hero's title block; drop the space it left */\n${ROOT} .hero, ${ROOT} main, ${ROOT} .artifact-unshell{padding-top:0!important;margin-top:0!important}\n${ROOT} main, ${ROOT} .artifact-unshell{padding-bottom:0!important}\n${ROOT} .artifact-unshell{display:block!important;max-width:none!important;margin-inline:0!important;padding-inline:0!important;grid-template-columns:none!important}`,
     html: body.innerHTML,
     bodyText: text(plain),
   };

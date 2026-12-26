@@ -41,6 +41,6 @@ GitHub Pages 301s them to the slash form in production.
 ## URL safety
 
 `url-manifest.json` is a snapshot of every URL (and heading anchor) the old site serves
-(`node scripts/make-manifest.mjs ../_site ../../claude-artifacts/docs`). `check:urls` fails on
+(`node scripts/make-manifest.mjs ../_site <claude-artifacts docs/ at origin/main>`). `check:urls` fails on
 anything missing that isn't in `redirects.json` or `url-exceptions.json`. Regenerate the manifest from a fresh Jekyll
 build before cutover.

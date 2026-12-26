@@ -8,13 +8,13 @@
     "Distributed Training",
     "CUDA"
   ],
+  "date": "2026-11-13T06:38:27-08:00",
+  "updated": "2026-11-13T07:13:25-08:00",
   "pages": [
     "index.html",
     "m1-machine.html",
     "m2-virtual-memory.html",
     "m3-cpu-scheduling.html",
     "m4-io-net-containers.html"
-  ],
-  "date": "2026-11-13T06:38:27-08:00",
-  "updated": "2026-11-13T07:13:25-08:00"
+  ]
 }

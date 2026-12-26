@@ -1,0 +1,14 @@
+{
+  "title": "NCCL Algorithms Deep Dive",
+  "kind": "Reference · GPU Networking",
+  "description": "How NCCL runs all eight collectives, from AllReduce to AlltoAll: Ring, Tree, NVLS, NVLSTree, CollNet, PAT, symmetric kernels, copy engines, and the point-to-point engine. For each algorithm, it shows how NVLink, NVSwitch multicast, and the network (RDMA or TCP) share the work, and which link sets the time. It also follows one message from start to finish, and compares the model with published measurements. Looping animations show each data flow, and a model explorer shows which kernel the cost model selects for each message size.",
+  "tags": [
+    "NCCL",
+    "Collectives",
+    "NVLink",
+    "RDMA",
+    "Performance Model"
+  ],
+  "date": "2026-12-19T23:35:05-05:00",
+  "updated": "2026-12-22T06:26:52-05:00"
+}

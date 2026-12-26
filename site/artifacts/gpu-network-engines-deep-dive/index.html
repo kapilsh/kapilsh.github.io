@@ -1,0 +1,874 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>GPU Network Engines Deep Dive</title>
+<meta name="claude:search" content="A technical article about GPU network engines: the NCCL CPU proxy thread, GPU-Initiated Networking (GIN, GDAKI, IBGDA), MSCCL++ port channels and plans, UCCL-Tran, and UCCL-EP. It explains hierarchical collectives across scale-up (NVLink, NVSwitch) and scale-out (RDMA) domains, with looping animations, a message rate chart, a calculator, and 16 puzzles.">
+<meta name="description" content="How GPU kernels and CPU threads operate the NIC: the NCCL CPU proxy, IBGDA in NCCL (GIN), MSCCL++ port channels, and UCCL. Then how these engines join NVLink and the network in one hierarchical collective. With looping animations, a rate chart, and a calculator.">
+<style>:root {
+  /* ai-systems-notes design system */
+  --bg: #f6f4ee; --paper: #fffdf8; --ink: #1d1f23; --ink2: #4a4e57; --mute: #7b808a;
+  --line: #d9d4c7; --line2: #e9e5da; --accent: #c2410c; --accent-soft: #fbe6da;
+  --cool: #0e7490; --cool-soft: #d8eef2; --ok: #3f7d20; --ok-soft: #e3f0d8;
+  --code-bg: #f0ece2; --shadow: 0 1px 0 rgba(0,0,0,.04), 0 6px 24px -12px rgba(0,0,0,.18);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --host: #9A5A06; --host-soft: #FAEEDB;
+  --dist: #0D7066; --dist-soft: #DCF0EC;
+  --warn: #A23B1A;
+  --surface: var(--paper); --sunk: var(--bg); --muted: var(--mute);
+  --line-strong: var(--line); --body: var(--sans); --display: var(--sans);
+}
+[data-theme="dark"] {
+  --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+  --line: #33373e; --line2: #262a30; --accent: #ff8a4c; --accent-soft: #3a2418;
+  --cool: #4cc3d9; --cool-soft: #14323a; --ok: #8fcf6a; --ok-soft: #1c2a14; --code-bg: #20242a;
+  --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  --host: #E7A64A; --host-soft: #2E2310; --dist: #52CDBD; --dist-soft: #0E2A27; --warn: #F08A68;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+  --line: #33373e; --line2: #262a30; --accent: #ff8a4c; --accent-soft: #3a2418;
+  --cool: #4cc3d9; --cool-soft: #14323a; --ok: #8fcf6a; --ok-soft: #1c2a14; --code-bg: #20242a;
+  --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  --host: #E7A64A; --host-soft: #2E2310; --dist: #52CDBD; --dist-soft: #0E2A27; --warn: #F08A68;
+  color-scheme: dark;
+  }
+}
+html{scroll-padding-top:56px}
+/* ── site nav ──────────────────────────────────────────────────────────── */
+.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line2);margin:0 calc(-1 * max(16px, env(safe-area-inset-left, 0px)))}
+.top .in{max-width:1240px;margin:0 auto;padding:8px 20px;display:flex;align-items:center;gap:12px;font-size:.875rem;font-family:var(--sans)}
+.top a{text-decoration:none;color:var(--mute);transition:color .15s}
+.top a:hover{color:var(--accent)}
+.top .sp{flex:1}
+.top .page-title{color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .sep-dot{color:var(--line)}
+.top .btn{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;padding:5px 11px;font-size:.84rem;cursor:pointer;font-family:var(--sans);white-space:nowrap}
+.top .btn:hover{border-color:var(--accent)}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--body); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.shell { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 1fr; gap: 48px; padding-block: 40px 96px; }
+@media (min-width: 1100px) { .shell { grid-template-columns: 210px minmax(0, 1fr); } }
+
+nav.index { display: none; }
+@media (min-width: 1100px) {
+  nav.index { display: block; position: sticky; top: 72px; align-self: start; font-size: 13.5px; }
+  nav.index ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: s; }
+  nav.index li { counter-increment: s; }
+  nav.index a { display: grid; grid-template-columns: 26px 1fr; padding: 5px 8px; border-radius: 4px; color: var(--muted); text-decoration: none; }
+  nav.index a::before { content: counter(s, decimal-leading-zero); font-family: var(--mono); font-size: 11.5px; padding-top: 1px; }
+  nav.index a:hover, nav.index a:focus-visible { color: var(--ink); background: var(--paper); }
+  nav.index .nav-head { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px 8px; }
+}
+
+main { min-width: 0; }
+/* Text has the same width as the figures and tables. Wide lines get larger type. */
+@media (min-width: 900px) { .prose, ul.plain, ol.plain { font-size: 17px; line-height: 1.65; } }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.75rem; font-weight: 600; }
+h3 { font-size: 1.15rem; font-weight: 600; margin-top: 10px; }
+p { margin: 0; }
+section { display: grid; gap: 18px; padding-top: 64px; scroll-margin-top: 56px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+.eyebrow b { color: var(--accent); font-weight: 600; }
+.lede { font-size: 1.12rem; color: var(--ink); }
+a { color: var(--accent); text-underline-offset: 3px; }
+code, .mono { font-family: var(--mono); font-size: .88em; }
+:not(pre) > code { background: var(--code-bg); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+ul.plain, ol.plain { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+
+header.hero { display: grid; gap: 16px; }
+.meta-row { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13.5px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+.sw.dev { background: var(--accent-soft); border-color: var(--accent); }
+.sw.host { background: var(--host-soft); border-color: var(--host); }
+.sw.dist { background: var(--dist-soft); border-color: var(--dist); }
+.sw.cpu { background: var(--surface); border-color: var(--line-strong); }
+
+/* figures */
+figure.fig { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px 18px 14px; display: grid; gap: 12px; color: var(--ink); }
+.fig .scroll { overflow-x: auto; }
+.fig svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.fig figcaption { font-size: 13.5px; color: var(--muted); }
+.fig figcaption b { color: var(--ink); font-weight: 600; }
+svg text { font-family: var(--mono); fill: var(--ink); font-size: 12px; white-space: pre; }
+svg .ts { font-size: 10.5px; fill: var(--muted); }
+svg .tb { font-weight: 600; font-size: 12.5px; }
+svg .ti { font-size: 11px; }
+svg .lane { font-size: 10.5px; letter-spacing: .08em; fill: var(--muted); }
+.bx { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.2; }
+.bx2 { fill: var(--sunk); stroke: var(--line-strong); stroke-width: 1.2; }
+.acc { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+.hst { fill: var(--host-soft); stroke: var(--host); stroke-width: 1.5; }
+.dst { fill: var(--dist-soft); stroke: var(--dist); stroke-width: 1.5; }
+.cl { fill: var(--cool-soft); stroke: var(--cool); stroke-width: 1.5; }
+.e { stroke: var(--ink); stroke-width: 1.3; fill: none; }
+.e.a { stroke: var(--accent); stroke-width: 1.8; }
+.e.h { stroke: var(--host); stroke-width: 1.6; }
+.e.d { stroke: var(--dist); stroke-width: 1.6; }
+.e.c { stroke: var(--cool); stroke-width: 1.6; }
+.e.dash { stroke-dasharray: 4 4; stroke: var(--mute); }
+.e.w { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.life { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 3 4; }
+.rule { stroke: var(--line); stroke-width: 1; }
+.mk { fill: var(--ink); } .mk-a { fill: var(--accent); } .mk-h { fill: var(--host); } .mk-d { fill: var(--dist); } .mk-c { fill: var(--cool); } .mk-m { fill: var(--mute); }
+.ta { fill: var(--accent) !important; } .th { fill: var(--host) !important; } .td { fill: var(--dist) !important; } .tw { fill: var(--warn) !important; } .tc { fill: var(--cool) !important; }
+
+/* tables */
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500; background: var(--sunk); white-space: nowrap; }
+td code { white-space: nowrap; }
+td.wrap code { white-space: normal; }
+
+/* notes */
+.notes { display: grid; gap: 10px; }
+.note { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; font-size: 14.5px; }
+.note .tag { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; padding-top: 3px; color: var(--muted); }
+.note.caution { border-left: 3px solid var(--warn); }
+.note.caution .tag { color: var(--warn); }
+.note.info { border-left: 3px solid var(--accent); }
+.note.info .tag { color: var(--accent); }
+@media (max-width: 520px) { .note { grid-template-columns: 1fr; gap: 4px; } }
+
+/* code */
+.code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.code .bar { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.code pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.55; color: var(--ink); }
+.code .c { color: var(--muted); }
+.code .k { color: var(--accent); }
+.code .s { color: var(--cool); }
+.code .bar { flex-wrap: wrap; align-items: center; }
+.code .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.code .tab, .code .copy { font: inherit; font-size: 11.5px; line-height: 1.5; background: none; border: 1px solid transparent; border-radius: 5px; padding: 1px 8px; color: var(--muted); cursor: pointer; }
+.code .tab:hover, .code .copy:hover { color: var(--ink); }
+.code .tab[aria-selected="true"] { color: var(--accent); border-color: var(--line); background: var(--surface); }
+.code .copy { border-color: var(--line); margin-left: 6px; }
+.code .lang { padding: 1px 2px; }
+.code pre[hidden] { display: none; }
+.meas td:nth-child(2), .meas td:nth-child(3) { font-family: var(--mono); white-space: nowrap; }
+
+/* procedure steps */
+.steps { counter-reset: st; list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.steps li { counter-increment: st; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 15px; }
+.steps li::before { content: counter(st); font-family: var(--mono); font-size: 12px; color: var(--accent); font-weight: 600; text-align: right; }
+.steps li .src { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-left: 6px; }
+
+/* lifecycle stepper */
+.stepper { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 14px; }
+.stepper .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { font: 500 13px var(--mono); padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
+.chip:hover { border-color: var(--ink2); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chip:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stepper .lbl { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.flags { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.flag { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; display: grid; gap: 2px; transition: background .15s, border-color .15s; }
+.flag .v { font-size: 13.5px; font-weight: 600; color: var(--mute); }
+.flag.on { background: var(--accent-soft); border-color: var(--accent); }
+.flag.on .v { color: var(--accent); }
+.flag.chg { box-shadow: 0 0 0 2px var(--accent); }
+.stepper .desc { font-size: 14.5px; display: grid; gap: 6px; }
+.stepper .desc .api { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.stepper .ctl { display: flex; gap: 8px; }
+.stepper .ctl button { font: 500 13px var(--sans); padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
+.stepper .ctl button:disabled { opacity: .45; cursor: default; }
+
+footer.foot { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 18px; }
+
+/* deep-dive additions */
+.mk-w { fill: var(--warn); }
+.e.dashx { stroke-dasharray: 4 3; }
+input[type=range] { accent-color: var(--accent); width: min(320px, 100%); }
+.ts-note { font-size: 12.5px; color: var(--muted); }
+.out3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.out3 .o { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: grid; gap: 2px; }
+.out3 .o .k { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.out3 .o .v { font-family: var(--mono); font-size: 20px; font-weight: 600; }
+.out3 .o .r { font-size: 12.5px; color: var(--ink2); }
+.out3 .o.hst { background: var(--host-soft); border-color: var(--host); }
+.out3 .o.dst { background: var(--dist-soft); border-color: var(--dist); }
+.out3 .o.acc { background: var(--accent-soft); border-color: var(--accent); }
+.simout { border: 1px solid var(--line); border-left-width: 3px; border-radius: 6px; padding: 10px 14px; display: grid; gap: 4px; font-size: 14.5px; }
+.simout b { font-family: var(--mono); font-size: 13px; }
+.simout .api { font-family: var(--mono); font-size: 12.5px; color: var(--ink2); }
+.simout.ok { border-left-color: var(--ok); } .simout.ok b { color: var(--ok); }
+.simout.bad { border-left-color: var(--warn); } .simout.bad b { color: var(--warn); }
+.simout.warn { border-left-color: var(--host); } .simout.warn b { color: var(--host); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+ul.refs { gap: 8px; font-size: 14.5px; }
+ul.refs b { font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 600; }
+
+/* RDMA page additions */
+:root { --s1: #c2410c; --s2: #0284c7; --s3: #7c3aed; --s4: #4d7c0f; }
+[data-theme="dark"] { --s1: #ea6a2c; --s2: #2396ad; --s3: #a07af0; --s4: #7fa832; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --s1: #ea6a2c; --s2: #2396ad; --s3: #a07af0; --s4: #7fa832; } }
+.sw.net { background: var(--cool-soft); border-color: var(--cool); }
+.scroll { overflow-x: auto; }
+.fig-in svg { display: block; width: 100%; min-width: 700px; height: auto; }
+a.cite { font-family: var(--mono); font-size: 11px; text-decoration: none; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+a.cite:hover { color: var(--accent); border-color: var(--accent); }
+.code pre { white-space: pre; }
+.steps li { display: block; position: relative; padding-left: 40px; }
+.steps li::before { position: absolute; left: 0; top: 3px; width: 30px; }
+.steps, ul.plain { font-size: 16px; }
+nav.index { max-height: calc(100vh - 90px); overflow-y: auto; }
+nav.index a.on { color: var(--ink); background: var(--paper); }
+td:first-child { min-width: 120px; }
+#gt td:last-child { font-size: 13px; white-space: nowrap; }
+#gq { font: 15px var(--sans); padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); width: min(420px, 100%); }
+#gn { align-self: center; color: var(--muted); }
+.stepper .row .chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.stepper .row .lbl { min-width: 170px; }
+/* flow */
+.dim { opacity: .38; } .hot rect { stroke-width: 3; }
+#flowSvg g, #simSvg g { transition: opacity .15s; }
+.desc .cost { font-family: var(--mono); font-size: 12.5px; color: var(--ink2); }
+#cOut { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
+#eSvg .ti { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; }
+/* charts */
+.viz { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 10px; position: relative; min-width: 0; }
+.viz .vt { font-weight: 600; } .viz .vs { font-size: 13.5px; color: var(--muted); }
+.viz .lg { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--ink2); }
+.viz .lg i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 7px; }
+.viz .lg i.ref { border-top: 2px dashed var(--ink2); }
+.viz svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.viz svg text { font-family: var(--sans); font-size: 12px; fill: var(--ink2); }
+.viz svg .dl { font-weight: 600; fill: var(--ink); }
+.viz .tip { position: absolute; pointer-events: none; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); padding: 8px 10px; font-size: 12.5px; min-width: 190px; z-index: 5; display: none; }
+.viz .tip div { display: flex; justify-content: space-between; gap: 14px; } .viz .tip b { font-family: var(--mono); font-weight: 600; }
+.viz .tip i { display: inline-block; width: 10px; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+.viz summary { cursor: pointer; font-size: 13px; color: var(--muted); } .viz details .tbl { margin-top: 8px; }
+/* quiz */
+.qbar { position: sticky; top: 48px; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.qbar progress { flex: 1; min-width: 100px; accent-color: var(--accent); height: 8px; }
+.qg { margin-top: 18px; }
+.q { background: var(--paper); border: 1px solid var(--line); border-left-width: 3px; border-radius: 8px; padding: 16px 18px; display: grid; gap: 12px; scroll-margin-top: 120px; min-width: 0; }
+.q.ok { border-left-color: var(--ok); } .q.no { border-left-color: var(--warn); }
+.qh { display: grid; grid-template-columns: 30px minmax(0,1fr); gap: 8px; }
+.qn { font: 600 13px var(--mono); color: var(--accent); padding-top: 3px; }
+.opts { display: grid; gap: 6px; }
+.opt { display: grid; grid-template-columns: 22px minmax(0,1fr); gap: 8px; text-align: left; font: 15px/1.45 var(--sans); padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.opt b { font: 600 12.5px/1.75 var(--mono); color: var(--muted); }
+.opt:hover:not(:disabled) { border-color: var(--ink2); } .opt:disabled { cursor: default; opacity: 1; color: var(--ink); }
+.opt.right { border-color: var(--ok); background: var(--ok-soft); } .opt.wrong { border-color: var(--warn); }
+.opt.right b::after { content: " ✓"; color: var(--ok); } .opt.wrong b::after { content: " ✗"; color: var(--warn); }
+.opt:focus-visible, .numf input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.numf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.numf input { font: 15px var(--mono); width: 130px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.ans { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 6px; font-size: 15px; } .ans[hidden] { display: none; }
+.q.ok .verdict { color: var(--ok); } .q.no .verdict { color: var(--warn); }
+@media (max-width: 600px) { .qbar { position: static; } .stepper .row .lbl { min-width: 100%; } }
+@media print { .qbar, .top, nav.index { display: none; } }
+
+/* NCCL page additions */
+.pkey { display: flex; flex-wrap: wrap; gap: 8px 28px; border-top: 1px solid var(--line2); padding-top: 12px; font-size: 14px; line-height: 1.45; color: var(--ink2); } .pkey div { display: flex; gap: 9px; align-items: center; } .pkey b { color: var(--ink); } .fig .pkey svg { flex: none; min-width: 0; margin: 0; }
+#collFig svg, #mathFig svg { min-width: 0; } .pill { fill: var(--paper); stroke: var(--line); stroke-width: 1.2; } .pill.on { fill: var(--accent-soft); stroke: var(--accent); } #collK { display: flex; flex-wrap: wrap; gap: 12px 36px; border-top: 1px solid var(--line2); padding-top: 12px; } #collK b { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 4px; } svg .cv { font-weight: 600; } svg .ex { font-weight: 600; } svg .cb { font-weight: 600; fill: var(--paper); }
+.ahead { display: flex; gap: 10px 14px; align-items: flex-start; }
+.acap { flex: 1; min-width: 0; min-height: 3.1em; font-size: 15px; line-height: 1.5; }
+.acap b { font: 600 12.5px var(--mono); color: var(--accent); margin-right: 8px; }
+.fig .acap b { font: inherit; font-weight: 600; color: var(--ink); margin: 0; }
+.abar { display: flex; gap: 4px; padding-top: 13px; }
+.abar i { width: 20px; height: 4px; border-radius: 2px; background: var(--line); }
+.abar i.done { background: var(--mute); } .abar i.now { background: var(--accent); }
+.pbtn { flex: none; min-width: 92px; white-space: nowrap; }
+.an svg .tb { font-size: 12.5px; } .an svg .bh { font-size: 10.5px; fill: var(--muted); }
+.an.nar svg, #p2pFig svg, .fig.nf svg { min-width: 0; max-width: 610px; margin: 0 auto; display: block; }
+.gpu { fill: var(--paper); stroke: var(--ink2); stroke-width: 1.3; }
+.frame { fill: var(--sunk); stroke: var(--line); stroke-width: 1.2; }
+.cell { fill: var(--paper); stroke: var(--line); stroke-width: 1.2; }
+.full { fill: color-mix(in srgb, var(--s2) 45%, var(--paper)); } .part { fill: color-mix(in srgb, var(--s1) 38%, var(--paper)); }
+svg .cn { font-size: 10.5px; fill: var(--ink); } svg .cn.off { fill: var(--mute); opacity: .7; }
+.lk { stroke: var(--mute); stroke-width: 1.2; fill: none; opacity: .65; } .lk.on { stroke: var(--cool); stroke-width: 1.8; opacity: 1; }
+.tok .cell { stroke: var(--ink); stroke-width: 1.4; }
+.fresh { fill: none; stroke: var(--ink); stroke-width: 1.8; }
+.pd { fill: var(--s1); } .pf { fill: var(--s2); } .pb { fill: color-mix(in srgb, var(--s1) 25%, var(--paper)); stroke: var(--s1); stroke-dasharray: 3 2; }
+#cmp { grid-template-columns: minmax(0, 1fr); } #cmp > * { min-width: 0; } #cmpB td { white-space: nowrap; }
+.cmpl { font-size: 14px; font-weight: 600; } #cmpT { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); white-space: pre; overflow: auto; resize: vertical; } .cmpw { max-height: 420px; overflow: auto; } #cmpM { margin: 0; }
+.mx { gap: 12px; } .mctl { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; } .mctl .pbtn { margin-left: auto; }
+.mctl select { font: 14px var(--sans); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); margin-left: 6px; max-width: 100%; }
+.chips { display: inline-flex; flex-wrap: wrap; gap: 6px; } .chip:disabled { opacity: .45; cursor: not-allowed; }
+.mx svg { min-width: 640px; } #mxS { cursor: crosshair; } .grid { stroke: var(--line2); stroke-width: 1; } .cross { stroke: var(--ink2); stroke-width: 1.2; stroke-dasharray: 3 3; }
+#mxD { stroke: var(--paper); stroke-width: 2; }
+#mxL { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; color: var(--ink2); } #mxL span { display: inline-flex; align-items: center; gap: 6px; } #mxL svg { min-width: 0; width: 30px; height: 10px; flex: none; }
+.msz { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 15px; } .msz #mxV { font-family: var(--mono); min-width: 72px; } #mxW { color: var(--ink2); } #mxW b { font-family: var(--mono); font-size: 14px; color: var(--ink); }
+#mxR { display: grid; gap: 5px; align-content: start; }
+.mr { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr) 78px; gap: 10px; align-items: center; font: 13px var(--mono); color: var(--ink2); } .mr.win { color: var(--ink); font-weight: 600; }
+.mb { background: var(--sunk); border-radius: 3px; height: 14px; } .mb i { display: block; height: 14px; border-radius: 0 4px 4px 0; opacity: .55; min-width: 2px; } .win .mb i { opacity: 1; } .mv { text-align: right; } .mn { overflow-wrap: anywhere; }
+td.wrap { min-width: 130px; } td.wrap code { overflow-wrap: normal; }
+@media (max-width: 600px) { .ahead { flex-wrap: wrap; } .acap { flex-basis: 100%; min-height: 4.6em; } .abar { flex: 1; } .mr { grid-template-columns: minmax(0, 112px) minmax(0, 1fr) 70px; font-size: 12px; } .fig { padding: 14px 12px; } }
+
+/* network engine page additions */
+.pc { fill: var(--s4); } .gone { fill: var(--sunk); stroke: var(--line2); stroke-width: 1; stroke-dasharray: 3 3; } .cpb { fill: var(--cool-soft); stroke: var(--cool); }
+.part2 { fill: color-mix(in srgb, var(--s1) 34%, var(--paper)); stroke: var(--line); } .full2 { fill: color-mix(in srgb, var(--s2) 40%, var(--paper)); stroke: var(--line); }
+svg .cv { font-size: 15px; font-weight: 600; } svg .lnn { font-size: 11.5px; font-weight: 600; fill: var(--paper); } .fig .pkey svg { width: 20px; height: 20px; } .fig .pkey svg[width="30"] { width: 30px; } svg .ts2 { font-size: 10.5px; fill: var(--ink); font-weight: 600; }
+.hb { display: flex; gap: 1px; } .hb i { border-radius: 2px; opacity: 1; } #hBars { display: grid; gap: 6px; } #hBars .mr { color: var(--ink); }
+.fig .scroll { position: relative; } #engB, #laneB, #gin1B { margin-bottom: 2px; }
+.steps { font-size: 16px; }
+</style></head><body>
+<div class="top"><div class="in">
+  <a href="../">← claude·artifacts</a>
+  <span class="sep-dot">·</span>
+  <span class="page-title">GPU Network Engines Deep Dive</span>
+  <span class="sp"></span>
+  <button class="btn" id="themeBtn" title="Toggle light/dark">◐ Theme</button>
+</div></div>
+<script>(function(){
+  function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+  var root=document.documentElement,saved=store('osf:theme');
+  if(saved)root.setAttribute('data-theme',saved);
+  document.addEventListener('DOMContentLoaded',function(){
+    var btn=document.getElementById('themeBtn');
+    if(!btn)return;
+    btn.onclick=function(){
+      var dark=root.getAttribute('data-theme')==='dark'||(!root.getAttribute('data-theme')&&matchMedia('(prefers-color-scheme:dark)').matches);
+      var t=dark?'light':'dark';root.setAttribute('data-theme',t);store('osf:theme',t);
+    };
+  });
+})();</script>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker>
+<marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-a"/></marker>
+<marker id="arh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-h"/></marker>
+<marker id="ard" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-d"/></marker>
+<marker id="arc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-c"/></marker>
+<marker id="arm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-m"/></marker>
+<marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-w"/></marker>
+</defs></svg>
+<div class="shell">
+<nav class="index" aria-label="Sections"><div class="nav-head">Contents</div><ol><li><a href="#why">Who operates the NIC?</a></li><li><a href="#proxy">The NCCL CPU proxy</a></li><li><a href="#gin">IBGDA in NCCL</a></li><li><a href="#mscclpp">MSCCL++</a></li><li><a href="#uccl">UCCL</a></li><li><a href="#cost">The cost of control</a></li><li><a href="#hier">Hierarchical collectives</a></li><li><a href="#choose">Which engine?</a></li><li><a href="#puzzle">Sixteen puzzles</a></li><li><a href="#sources">Sources and method</a></li></ol></nav>
+<main>
+<header class="hero">
+  <div class="eyebrow"><b>Reference</b> · GPU networking · Collectives</div>
+  <h1>GPU Network Engines Deep Dive</h1>
+  <p class="lede">NVLink connects the GPUs in one node, and NICs connect the nodes. This document explains the software that operates the NICs for a GPU collective. It covers the CPU proxy of NCCL, IBGDA in NCCL, MSCCL++, and UCCL. The last part shows how these engines join the two types of link in one hierarchical collective.</p>
+  <div class="meta-row"><span>Checked against source: NCCL 2.32.7, MSCCL++ 0.9.0, UCCL of 2026-12-19</span><span>Reading time: approximately 45 minutes</span></div>
+</header>
+<section id="why">
+<div class="eyebrow"><b>01</b> · Overview</div>
+<h2>Who operates the NIC?</h2>
+<div class="prose"><p>A GPU cluster has two types of link. <b>Scale-up</b> links connect GPUs in one domain: NVLink and NVSwitch. <b>Scale-out</b> links connect the domains: NICs and a network of switches. A collective that uses the two types is a <b>hierarchical</b> collective.</p></div>
+<div class="prose"><p>In the scale-up domain, a GPU thread moves data with load and store instructions. In the scale-out domain, only a NIC can move the data. Somebody must give the NIC its orders. This document calls that part the <b>network engine</b>.</p></div>
+<div class="prose"><p>Each network engine does the same four jobs:</p></div>
+<ol class="steps"><li><b>Know that the source is ready.</b> The payload must be in memory before the NIC reads it.</li><li><b>Post the work.</b> Somebody writes a work request and rings the doorbell of the NIC.</li><li><b>Find the completion.</b> Somebody learns that the transfer is complete, and gives the buffer back.</li><li><b>Tell the receiver.</b> The GPU on the other side must know that it can read the data.</li></ol>
+<div class="prose"><p>The engines differ in one point: who does each job. It can be a CPU thread, a GPU thread, or the NIC. The figure shows one message for eight engines. Select an engine and follow the blue squares.</p></div>
+<figure class="fig " id="eng"><div id="engB" role="group" aria-label="Select"></div><div class="ahead"><p class="acap">&nbsp;</p><button type="button" class="chip pbtn">Pause</button></div><div class="scroll"><svg viewBox="0 0 860 392" role="img" aria-label="Animation. One message moves from GPU A to GPU B. The control steps change with the selected engine."></svg></div><div class="pkey"><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pd"/></svg><span><b>Payload.</b> The data of the message.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pf"/></svg><span><b>Control.</b> A command, a signal, or a counter.</span></div></div><figcaption><b>Figure 1.</b> One message, eight engines. With GPUDirect RDMA, the payload always goes directly between GPU memory and the NIC. Only the control path changes.</figcaption></figure>
+<h3>The engines in one table</h3>
+<div class="tbl "><table><thead><tr><th>Engine</th><th>Who posts</th><th>Who finds the completion</th><th>How the receiver learns</th><th>Where it is used</th></tr></thead><tbody><tr><td class="wrap"><b>NCCL CPU proxy</b></td><td class="wrap">CPU progress thread</td><td class="wrap">The same thread</td><td class="wrap">Its own CPU thread writes a tail to the GPU</td><td class="wrap">Ring, Tree, NVLSTree, and P2P in NCCL</td></tr><tr><td class="wrap"><b>NCCL GIN, direct</b></td><td class="wrap">GPU thread</td><td class="wrap">GPU thread, only for a flush</td><td class="wrap">Atomic add into GPU memory by the NIC</td><td class="wrap">Rail kernels, and your own kernels</td></tr><tr><td class="wrap"><b>NCCL GIN, proxy</b></td><td class="wrap">CPU thread, for a command from the GPU</td><td class="wrap">CPU thread</td><td class="wrap">Atomic add by the NIC</td><td class="wrap">The same kernels, on NICs without direct support</td></tr><tr><td class="wrap"><b>NCCL copy engine + RMA</b></td><td class="wrap">CPU thread, for a write from the stream</td><td class="wrap">CPU thread</td><td class="wrap">Atomic add by the NIC. The stream waits for the value</td><td class="wrap">AllGather and AlltoAll with no kernel</td></tr><tr><td class="wrap"><b>MSCCL++ port channel, host</b></td><td class="wrap">CPU thread, for a 16-byte trigger</td><td class="wrap">CPU thread</td><td class="wrap">Atomic add, or an immediate value and a CPU thread</td><td class="wrap">Execution plans and custom kernels</td></tr><tr><td class="wrap"><b>MSCCL++ port channel, device</b></td><td class="wrap">GPU thread</td><td class="wrap">GPU thread, only for a flush</td><td class="wrap">Atomic add by the NIC</td><td class="wrap">Custom kernels and expert-parallel kernels</td></tr><tr><td class="wrap"><b>UCCL-Tran</b></td><td class="wrap">UCCL engine thread, for the NCCL proxy</td><td class="wrap">The same engine</td><td class="wrap">Through the NCCL proxy of the receiver</td><td class="wrap">Below an unchanged NCCL</td></tr><tr><td class="wrap"><b>UCCL-EP</b></td><td class="wrap">CPU thread, for a 16-byte command</td><td class="wrap">CPU thread</td><td class="wrap">Atomic add, or an immediate value and a CPU thread</td><td class="wrap">DeepEP kernels on any RDMA NIC</td></tr></tbody></table></div>
+<div class="prose"><p>This document explains how each engine works, and then how to build hierarchical collectives with them. It does not repeat the basics of RDMA, WQEs, and doorbells. For these, read <a href="../rdma-ibgda-deep-dive/">RDMA and IBGDA Deep Dive</a>. For the algorithms of NCCL, read <a href="../nccl-algorithms-deep-dive/">NCCL Algorithms Deep Dive</a>.</p></div>
+</section>
+<section id="proxy">
+<div class="eyebrow"><b>02</b> · NCCL</div>
+<h2>The NCCL CPU proxy</h2>
+<div class="prose"><p>The proxy is the original network engine of NCCL, and it is still the default for most kernels. The kernel on the GPU does not know the network. It writes to a buffer and changes a counter. A CPU thread does the rest. <a class="cite" href="#src-PX">PX</a></p></div>
+<h3>The threads</h3>
+<div class="tbl "><table><thead><tr><th>Thread</th><th>Name in the debugger</th><th>Job</th></tr></thead><tbody><tr><td class="wrap">Service</td><td class="wrap"><code>NCCL Service</code></td><td class="wrap">Makes connections and allocates buffers when a communicator starts. It is not in the data path.</td></tr><tr><td class="wrap">Progress</td><td class="wrap"><code>NCCL Progress</code> + a number</td><td class="wrap">Moves the data. There is one for each GPU. All network connections of this GPU share it.</td></tr><tr><td class="wrap">UDS service</td><td class="wrap"><code>NCCL UDS Svc</code></td><td class="wrap">Sends file descriptors to other processes on the same node.</td></tr></tbody></table></div>
+<div class="prose"><p>The progress thread is a loop. In each pass, it calls one function for each active operation. That function does a small amount of work and returns. It never waits. When the thread has no active operation, it waits for new ones.</p></div>
+<div class="prose"><p>New operations come from the main thread, which puts them in a shared pool. A busy thread looks at this pool only every 8 passes. It takes up to 16 operations at a time. Thus a new collective does not delay the traffic that is already in progress.</p></div>
+<h3>Eight slots, and five counters</h3>
+<div class="prose"><p>Each connection has a buffer with 8 slots. The kernel and the proxy use the slots in a circle. For the Simple protocol, the default buffer is 4 MiB, so one slot is 512 KiB. Thus a connection can have up to 4 MiB in progress.</p></div>
+<div class="prose"><p>The proxy keeps a counter for each state: <code>posted</code>, <code>received</code>, <code>flushed</code>, <code>transmitted</code>, and <code>done</code>. A chunk goes through the states in this order. The difference between two counters is the number of chunks in that state.</p></div>
+<figure class="fig " id="slot"><div class="ahead"><p class="acap">&nbsp;</p><button type="button" class="chip pbtn">Pause</button></div><div class="scroll"><svg viewBox="0 0 860 344" role="img" aria-label="Animation. Chunks move through eight slots on the sender and eight slots on the receiver."></svg></div><div class="pkey"><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pd"/></svg><span><b>Payload.</b> The data of the message.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pf"/></svg><span><b>Control.</b> A command, a signal, or a counter.</span></div></div><figcaption><b>Figure 2.</b> The slots of one connection. The times are examples. The order and the limit of 8 slots are the rules of NCCL.</figcaption></figure>
+<div class="prose"><p>Look at the two limits. The kernel stops when all sender slots are full. The sender also stops when the receiver has no free slot, because the receiver did not give permission.</p></div>
+<h3>What the sender does</h3>
+<ol class="steps"><li>The kernel writes a chunk to a slot. Then it writes the size to <code>connFifo</code> and advances the tail.</li><li>The proxy reads the size and the tail. For the LL protocol, it examines the flags in all lines. For LL128, it examines the flags only when the buffer is in host memory.</li><li>The proxy calls <code>isend</code> of the network plugin. The plugin returns a request.</li><li>The proxy calls <code>test</code> in each pass until the request is complete.</li><li>The proxy advances the head in the memory that the kernel reads. The slot is free again.</li></ol>
+<h3>What the receiver does</h3>
+<ol class="steps"><li>The proxy calls <code>irecv</code> for the free slots before the data comes.</li><li>It calls <code>test</code> until the data is there.</li><li>For the Simple protocol with GPUDirect, it can do a <b>flush</b>: a small read from GPU memory. The read makes sure that all earlier writes of the NIC are visible to the GPU.</li><li>It advances the tail. The kernel sees the new tail and reads the chunk.</li><li>The kernel advances the head. The proxy can now use the slot for a new <code>irecv</code>.</li></ol>
+<div class="prose"><p>LL and LL128 do not need the flush. Each line has its own flag, and the kernel polls that flag. Thus the kernel cannot read old data.</p></div>
+<h3 id="cts-h">What isend does on InfiniBand and RoCE</h3>
+<div class="prose"><p>NCCL uses RDMA write, not RDMA send. With a write, the sender must know the address at the receiver. Thus the receiver speaks first. It writes a small entry to the sender: the address, the size, the keys, and a tag. This entry is the <b>clear to send</b>, or CTS. <a class="cite" href="#src-IBP">IBP</a></p></div>
+<figure class="fig " id="cts"><div class="ahead"><p class="acap">&nbsp;</p><button type="button" class="chip pbtn">Pause</button></div><div class="scroll"><svg viewBox="0 0 860 400" role="img" aria-label="Animation. A sequence of messages between the two proxies, the two NICs, and the GPU of the receiver."></svg></div><div class="pkey"><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pd"/></svg><span><b>Payload.</b> The data of the message.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pf"/></svg><span><b>Control.</b> A command, a signal, or a counter.</span></div></div><figcaption><b>Figure 3.</b> One chunk with the InfiniBand plugin. Time goes down.</figcaption></figure>
+<div class="prose"><p>The last work request has an immediate value. It is the only one that makes a completion at the receiver. With adaptive routing, packets can arrive in a different order. Then a large payload goes first as a plain write, and a separate write with 0 bytes carries the immediate value.</p></div>
+<div class="prose"><p>The plugin can use more than one QP for a connection. <code>NCCL_IB_QPS_PER_CONNECTION</code> sets the number, and the default is 1. <code>NCCL_IB_SPLIT_DATA_ON_QPS</code> sets whether one message uses all of the QPs or only one. The default is only one.</p></div>
+<h3>When the staging copy is not necessary</h3>
+<div class="prose"><p>Without registration, the kernel copies the data from the user buffer to a slot. With a registered buffer, the proxy gives the address of the user buffer to the plugin. The slots and the counters stay, but the copy is gone.</p></div>
+<h3>Good and bad points</h3>
+<div class="tbl "><table><thead><tr><th>Good</th><th>Bad</th></tr></thead><tbody><tr><td class="wrap">It works with each network that has a NCCL plugin: RDMA, EFA, and TCP.</td><td class="wrap">Each chunk needs two or more messages between the GPU and the CPU.</td></tr><tr><td class="wrap">A CPU posts one work request faster than one GPU thread.</td><td class="wrap">One thread serves all connections of a GPU. Many small messages make it the limit.</td></tr><tr><td class="wrap">Software can repair problems of the NIC, such as order or load balance.</td><td class="wrap">The thread needs a CPU core. If the operating system stops the thread, the collective stops.</td></tr><tr><td class="wrap">The kernel is simple. It only knows buffers and counters.</td><td class="wrap">The kernel cannot select a new peer or a new size during its execution.</td></tr></tbody></table></div>
+<h3>Important settings</h3>
+<div class="tbl "><table><thead><tr><th>Variable</th><th>Default</th><th>Effect</th></tr></thead><tbody><tr><td class="wrap"><code>NCCL_NET_PLUGIN</code></td><td class="wrap">none</td><td class="wrap">Loads a different network plugin. UCCL-Tran uses this one.</td></tr><tr><td class="wrap"><code>NCCL_BUFFSIZE</code></td><td class="wrap">4 MiB</td><td class="wrap">Size of the 8 slots for the Simple protocol</td></tr><tr><td class="wrap"><code>NCCL_PROGRESS_APPENDOP_FREQ</code></td><td class="wrap">8</td><td class="wrap">Passes between two looks at the pool</td></tr><tr><td class="wrap"><code>NCCL_PROXY_APPEND_BATCH_SIZE</code></td><td class="wrap">16</td><td class="wrap">Operations that the thread takes at a time</td></tr><tr><td class="wrap"><code>NCCL_GDRCOPY_SYNC_ENABLE</code></td><td class="wrap">1</td><td class="wrap">The CPU writes the counters directly to GPU memory, if GDRCopy is there</td></tr><tr><td class="wrap"><code>NCCL_GDRCOPY_FLUSH_ENABLE</code></td><td class="wrap">0</td><td class="wrap">Uses a CPU read for the flush, not a read by the NIC</td></tr><tr><td class="wrap"><code>NCCL_IB_QPS_PER_CONNECTION</code></td><td class="wrap">1</td><td class="wrap">QPs for one connection</td></tr><tr><td class="wrap"><code>NCCL_NET_OPTIONAL_RECV_COMPLETION</code></td><td class="wrap">1</td><td class="wrap">For LL and LL128, lets the plugin skip the completion at the receiver</td></tr></tbody></table></div>
+</section>
+<section id="gin">
+<div class="eyebrow"><b>03</b> · NCCL</div>
+<h2>IBGDA in NCCL: the GIN interface</h2>
+<div class="prose"><p>GIN is the short name for GPU-Initiated Networking. It is the device interface of NCCL for one-sided network operations. A GPU thread calls <code>put</code>, <code>get</code>, or <code>waitSignal</code> in the middle of a kernel. No CPU thread prepares the transfer. <a class="cite" href="#src-GI">GI</a></p></div>
+<div class="code"><div class="bar"><span>The main step of a rail kernel, shortened from all_gather_gin.cuh</span><span><span class="lang">CUDA C++</span><button type="button" class="copy">Copy</button></span></div><pre><span class="c">// Send one chunk to the next node, and add 1 to its signal.</span>
+gin.put(rail, nextPeer, dst, src, bytes,
+        ncclGin_SignalInc{railSignals + rail.rank}, ncclGin_None{}, warps);
+
+<span class="c">// Wait until the chunk of the previous node is in our memory.</span>
+gin.waitSignal(warps, railSignals + prevPeer, expected + 1);</pre></div>
+<div class="prose"><p>Three objects make this possible:</p></div>
+<ul class="plain"><li>A <b>window</b> is a registered buffer with the same layout on each rank. The kernel gives an offset, and NCCL finds the address and the key of the peer.</li><li>A <b>signal</b> is a 64-bit number in the memory of the receiver. The NIC adds to it after the payload is visible.</li><li>A <b>counter</b> is a number in the memory of the sender. It increases when a put is complete, so the sender can use the buffer again.</li></ul>
+<h3 id="gintypes">Two ways to do the same call</h3>
+<div class="prose"><p>The kernel code is the same for all networks. NCCL selects a backend when the communicator starts.</p></div>
+<div class="tbl "><table><thead><tr><th>Backend</th><th>Type number</th><th>How a put starts</th></tr></thead><tbody><tr><td class="wrap"><b>GDAKI</b></td><td class="wrap">3</td><td class="wrap">The GPU thread writes the WQE and rings the doorbell. This is IBGDA, through the DOCA GPUNetIO library.</td></tr><tr><td class="wrap"><b>Proxy</b></td><td class="wrap">2</td><td class="wrap">The GPU thread writes a command to a queue in CPU memory. A CPU thread posts the work.</td></tr><tr><td class="wrap"><b>GPI</b></td><td class="wrap">4</td><td class="wrap">Another direct backend with its own descriptors. The source does not explain the hardware.</td></tr><tr><td class="wrap"><b>EFA GDA</b></td><td class="wrap">5</td><td class="wrap">Direct backend for the EFA NICs of AWS</td></tr></tbody></table></div>
+<div class="prose"><p>The automatic order is GDAKI, then proxy, then the others. <code>NCCL_GIN_TYPE</code> forces one type.</p></div>
+<figure class="fig " id="gin1"><div id="gin1B" role="group" aria-label="Select"></div><div class="ahead"><p class="acap">&nbsp;</p><button type="button" class="chip pbtn">Pause</button></div><div class="scroll"><svg viewBox="0 0 860 430" role="img" aria-label="Animation. The steps of one put with a signal. The steps change with the selected backend."></svg></div><div class="pkey"><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pd"/></svg><span><b>Payload.</b> The data of the message.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pf"/></svg><span><b>Control.</b> A command, a signal, or a counter.</span></div></div><figcaption><b>Figure 4.</b> One <code>put</code> with a signal and a counter. The kernel code is the same for the two backends.</figcaption></figure>
+<h3>Details of the direct backend</h3>
+<ul class="plain"><li>One thread of the group does the work, after a synchronization of the group. The other threads do not write WQEs.</li><li>Each context has one QP for each peer. The peer number is the index of the QP.</li><li>The kernel selects a sharing mode: the full GPU, one thread block, or one thread. Less sharing needs fewer atomic operations.</li><li>With the aggregate option, a put writes its WQE but does not ring the doorbell. A later put rings it for the two.</li><li>A counter uses a second QP, the <b>companion QP</b>. It writes to the memory of its own GPU when the first QP completes the put. Thus the kernel polls a number, and not a completion queue.</li></ul>
+<div class="prose"><p>The sharing modes have large differences in message rate. <a href="../rdma-ibgda-deep-dive/#sharing">RDMA and IBGDA Deep Dive</a> has the measurements.</p></div>
+<h3>Details of the proxy backend</h3>
+<ul class="plain"><li>Each context has one queue for each peer, in CPU memory. A command is a group of 8-byte words, and each word has a valid flag.</li><li>The CPU thread takes up to 32 commands from each queue in one pass (<code>NCCL_GIN_PROXY_POLL_BATCH</code>).</li><li>It posts a write and an atomic add together. Only the atomic add makes a completion.</li><li>With GDRCopy, the CPU writes the counters directly to GPU memory.</li><li>One thread is the default. <code>NCCL_GIN_PROXY_NTHREADS</code> changes it.</li></ul>
+<div class="notes"><div class="note info"><span class="tag">Compare</span><div>The proxy backend is not the NCCL CPU proxy of the last section. The CPU proxy knows the collective: peers, chunks, and slots. The GIN proxy knows nothing. It only executes the commands of the kernel.</div></div></div>
+<h3 id="ginwhen">When NCCL itself uses GIN</h3>
+<div class="prose"><p>Many people think that NCCL uses IBGDA for all large collectives. That is not correct. In version 2.32.7, three groups of kernels can use GIN between nodes:</p></div>
+<div class="tbl "><table><thead><tr><th>Kernels</th><th>Collective</th><th>Condition</th></tr></thead><tbody><tr><td class="wrap"><code>RailRing_LsaSTMC</code></td><td class="wrap">AllGather</td><td class="wrap">On by default, if the conditions below are true</td></tr><tr><td class="wrap"><code>RailA2A_LsaLD</code>, <code>RailA2A_LsaLDMC</code></td><td class="wrap">ReduceScatter</td><td class="wrap">On by default, if the conditions below are true</td></tr><tr><td class="wrap"><code>AlltoAll_LL</code></td><td class="wrap">AlltoAll</td><td class="wrap">Needs GIN connections to all ranks, and a size below the limit of its buffer</td></tr><tr><td class="wrap">Ring and Tree kernels for symmetric memory</td><td class="wrap">AllReduce, and others</td><td class="wrap">Off by default (<code>NCCL_SYM_GENK_ENABLE</code> is 0)</td></tr></tbody></table></div>
+<div class="prose"><p>All of these conditions must be true:</p></div>
+<ul class="plain"><li>The user buffers are windows. The program registers them with <code>ncclCommWindowRegister</code>.</li><li>All GPUs in one scale-up domain have direct NVLink connections.</li><li>The communicator has more than one scale-up domain.</li><li>Each rank has a GIN backend, and GPUDirect RDMA operates with the window memory.</li><li><code>NCCL_SYM_GIN_KERNELS_ENABLE</code> is 1, which is the default.</li></ul>
+<div class="prose"><p>Thus a usual AllReduce between nodes goes through the CPU proxy. There is no rail kernel for AllReduce in this version.</p></div>
+<h3 id="ce">The third way: no kernel</h3>
+<div class="prose"><p>NCCL can also run a hierarchical collective without a kernel. You set <code>NCCL_CTA_POLICY</code> to the zero policy. Then the copy engines of the GPU do the NVLink part, and a CPU thread does the network part. <a class="cite" href="#src-CE">CE</a></p></div>
+<div class="prose"><p>The CUDA stream is the conductor. One memory operation in the stream starts all the puts. Other operations wait for the signals that the NICs write. After each signal, a copy engine sends the chunk to the GPUs of the domain.</p></div>
+<ul class="plain"><li>It supports AllGather and AlltoAll only. A copy engine cannot add numbers.</li><li>The two buffers must be registered windows.</li><li>The largest chunk is 64 MiB. Four network contexts share the chunks.</li><li>The compute units stay free for your own kernels. This is the reason to use it.</li></ul>
+</section>
+<section id="mscclpp">
+<div class="eyebrow"><b>04</b> · MSCCL++</div>
+<h2>MSCCL++: channels and plans</h2>
+<div class="prose"><p>MSCCL++ is a library of Microsoft for GPU communication. It has two levels. The low level is a set of <b>channels</b> that you use in your own kernel. The high level is a set of collectives, and a language to write new ones. <a class="cite" href="#src-MP">MP</a></p></div>
+<h3>Three channels for two domains</h3>
+<div class="tbl "><table><thead><tr><th>Channel</th><th>Domain</th><th>How it moves data</th><th>How it signals</th></tr></thead><tbody><tr><td class="wrap"><b>MemoryChannel</b></td><td class="wrap">Scale-up</td><td class="wrap">GPU threads write directly to the memory of the peer</td><td class="wrap">An atomic add across NVLink, with release order</td></tr><tr><td class="wrap"><b>SwitchChannel</b></td><td class="wrap">Scale-up</td><td class="wrap">The NVSwitch adds or copies (multicast)</td><td class="wrap">Separate semaphores</td></tr><tr><td class="wrap"><b>PortChannel</b></td><td class="wrap">Scale-out</td><td class="wrap">A port, usually an RDMA NIC, moves the data</td><td class="wrap">An RDMA atomic add, or an immediate value</td></tr></tbody></table></div>
+<div class="prose"><p>A memory channel and a port channel have almost the same calls. Thus one kernel can use the two tiers with the same code style. This is the main idea for hierarchical collectives.</p></div>
+<div class="code"><div class="bar"><span>A kernel that uses the two tiers, shortened</span><span><span class="lang">CUDA C++</span><button type="button" class="copy">Copy</button></span></div><pre><span class="c">// Scale-up: threads of the block copy over NVLink.</span>
+memChan.put(dstOff, srcOff, bytes, threadIdx.x, blockDim.x);
+__syncthreads();
+<span class="k">if</span> (threadIdx.x == 0) {
+  memChan.signal();
+  <span class="c">// Scale-out: one thread gives one command.</span>
+  portChan.putWithSignal(dstOff, srcOff, bytes);
+  portChan.wait();                      <span class="c">// data of the remote peer is here</span>
+}</pre></div>
+<h3>The host backend</h3>
+<div class="prose"><p>A port channel with the host backend uses a queue, the FIFO. The GPU writes a 16-byte trigger, and a CPU thread reads it. The queue has 512 entries. <a href="../rdma-ibgda-deep-dive/#proxy">RDMA and IBGDA Deep Dive</a> explains this queue, its credits, and its parity bit.</p></div>
+<div class="prose"><p>The CPU thread is the proxy service. Its loop is very short: poll the queue, execute one trigger, and free the entry. A trigger can be a put, a signal, a flush, an add, or a fixed combination. One trigger for a put and a signal costs one queue entry, not two.</p></div>
+<div class="prose"><p>The signal has two forms:</p></div>
+<div class="tbl "><table><thead><tr><th>Mode</th><th>Signal</th><th>Who tells the GPU</th></tr></thead><tbody><tr><td class="wrap"><code>host</code> (default)</td><td class="wrap">RDMA atomic add</td><td class="wrap">The NIC writes to the GPU. The receiver does not need a CPU thread.</td></tr><tr><td class="wrap"><code>host-no-atomic</code></td><td class="wrap">Write with an immediate value, 0 bytes</td><td class="wrap">A receiver thread polls the completion queue and writes the value to the GPU with GDRCopy.</td></tr></tbody></table></div>
+<div class="prose"><p><code>MSCCLPP_IBV_MODE</code> selects the mode. If a NIC has no atomic operations, MSCCL++ changes to the second mode by itself.</p></div>
+<h3 id="gpunetio">The device backend</h3>
+<div class="prose"><p>Version 0.9 has a second backend for the same channel. GPU threads write the WQEs and ring the doorbell with DOCA GPUNetIO. It is the same library that GDAKI uses in NCCL. You do not need a proxy service. <a class="cite" href="#src-MG">MG</a></p></div>
+<div class="code"><div class="bar"><span>The same send with the device backend, shortened from the MSCCL++ guide</span><span><span class="lang">CUDA C++</span><button type="button" class="copy">Copy</button></span></div><pre><span class="k">using</span> Chan = mscclpp::PortChannelDeviceHandle&lt;mscclpp::PortChannelBackend::Device&gt;;
+
+__global__ <span class="k">void</span> send(Chan ch, size_t bytes) {
+  <span class="k">if</span> (threadIdx.x != 0) <span class="k">return</span>;
+  ch.putWithSignal&lt;Chan::Concurrency::Exclusive&gt;(0, bytes);
+  ch.flush&lt;Chan::Concurrency::Exclusive&gt;();
+}</pre></div>
+<ul class="plain"><li>It needs a Hopper GPU or newer, and an RDMA NIC with a BlueFlame register.</li><li>You select who can use the QP: the full device, one block, or one thread at a time (<code>Exclusive</code>).</li><li>In <code>Exclusive</code> mode, a put up to 512 KiB uses BlueFlame. The thread writes the WQE directly to the NIC, so the NIC does not read it from memory.</li><li>A signal is always an atomic add. The receiver applies it only after the data of the earlier writes is in place. A plain write does not give this guarantee.</li></ul>
+<div class="notes"><div class="note caution"><span class="tag">Caution</span><div>A kernel selects the backend when you compile it. <code>deviceHandle&lt;Host&gt;</code> and <code>deviceHandle&lt;Device&gt;</code> are different types. NCCL is different: it selects the GIN backend at run time, and the kernel stays the same.</div></div></div>
+<h3>Plans: a collective as a program</h3>
+<div class="prose"><p>You can write a collective in Python. You say which chunk goes through which channel, and in which order. MSCCL++ changes the program to a <b>plan</b>, a JSON file. One general kernel, the executor, reads the plan and executes it. You do not compile a new kernel for a new algorithm.</p></div>
+<div class="prose"><p>MSCCL++ also has the API of NCCL. A program can load it without a change. For each call, MSCCL++ first looks for a plan with the correct collective, number of ranks, and size. Then it looks at its own kernels. If there is no match, it calls NCCL.</p></div>
+<div class="notes"><div class="note caution"><span class="tag">Caution</span><div>In version 0.9.0, the built-in selection for more than one node is empty. Only plans cover this case. The default installation has AllReduce plans for 2 and 4 nodes with 8 GPUs each, up to 2 MiB. All other sizes and collectives go to NCCL.</div></div></div>
+</section>
+<section id="uccl">
+<div class="eyebrow"><b>05</b> · UCCL</div>
+<h2>UCCL: a new transport below, a new proxy above</h2>
+<div class="prose"><p>UCCL is a project with separate parts. Two of them are important here, and they solve different problems. <a class="cite" href="#src-UR">UR</a></p></div>
+<div class="tbl "><table><thead><tr><th>Part</th><th>Problem</th><th>Position</th></tr></thead><tbody><tr><td class="wrap"><b>UCCL-Tran</b></td><td class="wrap">One connection uses one path, so a busy path makes a collective slow</td><td class="wrap">Below NCCL, as a network plugin</td></tr><tr><td class="wrap"><b>UCCL-EP</b></td><td class="wrap">IBGDA does not operate on all NICs</td><td class="wrap">Below DeepEP, in place of IBGDA</td></tr><tr><td class="wrap">UCCL-P2P</td><td class="wrap">Transfers of KV caches and weights</td><td class="wrap">Not a collective. This document does not explain it.</td></tr></tbody></table></div>
+<h3 id="tran">UCCL-Tran: many paths in software</h3>
+<div class="prose"><p>A network between racks has many equal paths. A switch selects the path from a hash of the packet header. All packets of one QP have the same header, so they use the same path. If two large flows get the same path, each one gets half of the speed. <a class="cite" href="#src-UT">UT</a></p></div>
+<div class="prose"><p>UCCL-Tran replaces the network plugin. NCCL, its algorithms, and its kernels do not change. You set <code>NCCL_NET_PLUGIN</code>. The CPU proxy of NCCL calls <code>isend</code>, and the call goes to a UCCL engine thread.</p></div>
+<div class="prose"><p>The engine cuts each message into chunks of 64 KiB. It sends the chunks through many QPs, and each QP has a different path. To select a QP, it takes two at random and uses the one with the lower round-trip time.</p></div>
+<figure class="fig " id="spray"><div class="ahead"><p class="acap">&nbsp;</p><button type="button" class="chip pbtn">Pause</button></div><div class="scroll"><svg viewBox="0 0 860 372" role="img" aria-label="Animation. Twelve chunks go through one busy path in the top panel, and through six paths in the bottom panel."></svg></div><div class="pkey"><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pd"/></svg><span><b>Payload.</b> The data of the message.</span></div><div><svg width="30" height="20" viewBox="0 0 30 20" aria-hidden="true"><line x1="1" x2="29" y1="10" y2="10" class="e w"/></svg><span><b>Busy path.</b> Other traffic uses it.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="part2"/></svg><span><b>Early chunk.</b> It arrived before a chunk with a lower number.</span></div></div><figcaption><b>Figure 5.</b> The same 12 chunks with one path and with six paths. In this example, the busy path has one third of its speed. This value is an assumption.</figcaption></figure>
+<div class="prose"><p>Chunks now arrive in a different order. Thus the engine must do the work that the NIC did before:</p></div>
+<ul class="plain"><li>Each chunk has a sequence number in its immediate value. The receiver records which chunks are there, and sends acknowledgments.</li><li>The default QP type is UC, which has no retransmission in the NIC. If a chunk is lost, the engine sends only that chunk again.</li><li>The engine controls the rate. The default method uses the round-trip time (TIMELY). A build option selects a different one, such as Swift or EQDS.</li></ul>
+<div class="prose"><p>All of this is CPU work, but a chunk of 64 KiB is large. At 400 Gb/s, the engine handles only 763,000 chunks in one second. Four engine threads share this work by default.</p></div>
+<div class="tbl "><table><thead><tr><th>Setting</th><th>Default</th><th>Effect</th></tr></thead><tbody><tr><td class="wrap"><code>UCCL_NUM_ENGINES</code></td><td class="wrap">4</td><td class="wrap">Engine threads</td></tr><tr><td class="wrap"><code>UCCL_PORT_ENTROPY</code></td><td class="wrap">32</td><td class="wrap">QPs, and thus paths, in one connection context</td></tr><tr><td class="wrap"><code>UCCL_CHUNK_SIZE_KB</code></td><td class="wrap">64</td><td class="wrap">Size of one chunk</td></tr><tr><td class="wrap"><code>UCCL_RCMODE</code></td><td class="wrap">off</td><td class="wrap">Uses RC QPs, where the NIC does the retransmission</td></tr></tbody></table></div>
+<div class="prose"><p>The authors report up to 2.5 times the AllReduce speed of NCCL, on six HGX H100 servers in two racks. <a class="cite" href="#src-UR">UR</a> This is their own measurement. Do not expect this in one rack with a network that has no busy paths.</p></div>
+<div class="notes"><div class="note caution"><span class="tag">Limit</span><div>The plugin does not tell NCCL that its registrations are global. NCCL can then keep the staging copy that a registered buffer usually removes.</div></div></div>
+<h3 id="ep">UCCL-EP: GPU commands on any NIC</h3>
+<div class="prose"><p>DeepEP is a library for mixture-of-experts models. Its kernels send thousands of small messages to peers that the model selects at run time. DeepEP uses IBGDA for this. UCCL-EP keeps the kernels, but changes the engine. <a class="cite" href="#src-UE">UE</a></p></div>
+<div class="prose"><p>GPU threads write 16-byte commands to queues in CPU memory. Four CPU threads for each GPU read them. There are four types of command: write, atomic, quiet, and barrier. The CPU uses the standard verbs library, so each RDMA NIC operates.</p></div>
+<div class="prose"><p>The difficult part is the order. A DeepEP kernel writes the data and then adds to a counter at the receiver. On EFA, the counter can arrive first, because EFA has no order between messages. EFA also has no atomic add for this use. UCCL-EP repairs this in the receiver:</p></div>
+<figure class="fig " id="efa"><div class="ahead"><p class="acap">&nbsp;</p><button type="button" class="chip pbtn">Pause</button></div><div class="scroll"><svg viewBox="0 0 860 400" role="img" aria-label="Animation. Writes with sequence numbers arrive in the wrong order. The receiver proxy holds an early one."></svg></div><div class="pkey"><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pd"/></svg><span><b>Payload.</b> The data of the message.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pf"/></svg><span><b>Control.</b> A command, a signal, or a counter.</span></div></div><figcaption><b>Figure 6.</b> Order on a NIC that has no order. The receiver proxy applies the counters in the order of their numbers.</figcaption></figure>
+<div class="prose"><p>The sequence number has 4 bits, so the receiver can hold up to 16 values for one counter. On NICs with order and atomics, such as ConnectX, the proxy uses the native atomic add. Then the receiver proxy does not do this work.</p></div>
+<h3>Newer parts</h3>
+<div class="prose"><p>The repository also has experiments. <code>uccl_gin</code> gives a GIN-style interface (<code>put</code>, counters, <code>quiet</code>) above the CPU proxies. <code>ukernel</code> has a collective planner with RDMA and local backends. They are not ready for production, so this document does not compare them.</p></div>
+</section>
+<section id="cost">
+<div class="eyebrow"><b>06</b> · Performance</div>
+<h2>What the control path costs</h2>
+<div class="prose"><p>Which engine is faster? The question has three answers, because there are three different limits.</p></div>
+<h3 id="rate">Limit 1: the command rate</h3>
+<div class="prose"><p>To fill a link, the engine must post enough messages. The necessary rate is simple: <code>bandwidth / message size</code>. The chart shows it for three link speeds. Move the pointer across the chart.</p></div>
+<div class="viz" id="rateViz"><div class="vt">Messages per second to fill one link</div><div class="vs">Calculated. The dashed lines are two measurements of NVIDIA from 2022, on A100 with ConnectX-6.</div><div class="lg" id="rateL"></div><div class="scroll"><svg id="rateS" viewBox="0 0 860 380" role="img" aria-label="Line chart. The necessary message rate decreases when the message size increases."></svg></div><div class="tip" id="rateT"></div><details><summary>Show the values as a table</summary><div class="tbl" id="rateD"></div></details></div>
+<div class="prose"><p>Find the 512 KiB point. That is one slot of the NCCL proxy. A 400 Gb/s link needs only 95,000 messages in one second, and one CPU thread can do that. Thus large collectives do not need IBGDA for their message rate.</p></div>
+<div class="prose"><p>Now find 1 KiB. The same link needs 49 million messages in one second. One old proxy had a limit near 1.7 million. <a class="cite" href="#src-IB">IB</a> This is the reason for IBGDA, and for proxies with several threads and large batches. Expert-parallel kernels are in this part of the chart.</p></div>
+<h3 id="lat">Limit 2: the latency of the handoff</h3>
+<div class="prose"><p>With one message in flight, the question is the time of one post. Here the CPU is not slow. The UCCL authors measured one write in flight between two GH200 nodes. The CPU path was faster than one GPU thread for all sizes from 4 KiB to 4 MiB.</p></div>
+<div class="prose"><p><a href="../rdma-ibgda-deep-dive/#perf">RDMA and IBGDA Deep Dive</a> shows this measurement. IBGDA wins when many GPU threads post at the same time, not because one post is fast.</p></div>
+<h3 id="win">Limit 3: the size of the window</h3>
+<div class="prose"><p>The engine must keep enough data in flight. The necessary amount is <code>bandwidth × round-trip time</code>. The round trip includes the control path, not only the network.</p></div>
+<div class="tbl "><table><thead><tr><th>Link</th><th>Round trip with control</th><th>Necessary data in flight</th><th>Slots of 512 KiB</th></tr></thead><tbody><tr><td class="wrap">400 Gb/s (50 GB/s)</td><td class="wrap">10 µs</td><td class="wrap">500 KB</td><td class="wrap">1 of 8</td></tr><tr><td class="wrap">400 Gb/s (50 GB/s)</td><td class="wrap">40 µs</td><td class="wrap">2 MB</td><td class="wrap">4 of 8</td></tr><tr><td class="wrap">800 Gb/s (100 GB/s)</td><td class="wrap">40 µs</td><td class="wrap">4 MB</td><td class="wrap">8 of 8: at the limit</td></tr></tbody></table></div>
+<div class="prose"><p>These values are calculations with two example times. The eight slots hide the latency of the CPU proxy for large messages. They do not help a small message, because it has only one chunk.</p></div>
+<h3>A different cost: the GPU</h3>
+<div class="prose"><p>A CPU proxy uses a CPU core. A direct engine uses GPU time. The threads that write WQEs and poll signals are in a CTA that does not compute. In the rail kernels of NCCL, one warp of each CTA does this work. The copy-engine path uses no CTA at all, but it cannot reduce.</p></div>
+</section>
+<section id="hier">
+<div class="eyebrow"><b>07</b> · Scale-up + scale-out</div>
+<h2>How to build a hierarchical collective</h2>
+<div class="prose"><p>Now put the parts together. You have N scale-up domains with g GPUs each. Inside a domain, NVLink is fast. For HGX H100, a GPU has 450 GB/s in each direction on NVLink, and usually 50 GB/s on its NIC. A good algorithm does as much work as possible on NVLink.</p></div>
+<h3 id="r1">Rule 1: reduce before you cross</h3>
+<div class="prose"><p>Each GPU owns one part of the message, the <b>slice</b>. In the first phase, the GPUs of one node add their data for each slice. After this, one value goes across the network in place of g values.</p></div>
+<figure class="fig " id="tier"><div class="ahead"><p class="acap">&nbsp;</p><button type="button" class="chip pbtn">Pause</button></div><div class="scroll"><svg viewBox="0 0 860 396" role="img" aria-label="Animation. Two nodes with four GPUs each do an AllReduce in three phases. The cells show the values."></svg></div><div class="pkey"><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="cell"/></svg><span><b>One GPU.</b> The value of this GPU only.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="part2"/></svg><span><b>Node sum.</b> Four GPUs are in the value.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="full2"/></svg><span><b>Final sum.</b> All eight GPUs are in the value.</span></div></div><figcaption><b>Figure 7.</b> AllReduce on 2 nodes with 4 GPUs. GPU 0 starts with 1 in all blocks, GPU 1 starts with 2, and so on.</figcaption></figure>
+<div class="prose"><p>The three phases have names that you know:</p></div>
+<ol class="steps"><li><b>Up:</b> a ReduceScatter inside each node. Each GPU gets the node sum of its slice.</li><li><b>Across:</b> an AllReduce between the GPUs with the same local number. Each group of these GPUs is a <b>rail</b>.</li><li><b>Down:</b> an AllGather inside each node. Each GPU gets the slices of the other GPUs.</li></ol>
+<div class="prose"><p><code>AllReduce(N × g) = ReduceScatter(g) + AllReduce(N) on g rails + AllGather(g)</code></p></div>
+<div class="prose"><p>Compare this with a ReduceScatter where each GPU sends directly to all others. Without the first phase, the network carries g times more data. For 8 GPUs in a node, that is 8 times more.</p></div>
+<div class="notes"><div class="note info"><span class="tag">Be careful</span><div>A flat ring is not bad for the network. It crosses each node border only one time, so it also has almost the minimum number of bytes. Its problem is the number of steps: 2 × (N × g − 1), one after the other.</div></div></div>
+<h3 id="r2">Rule 2: use all rails at the same time</h3>
+<div class="prose"><p>In a rail network, each GPU has its own NIC, and all NICs with number k connect to the same switch. Thus phase 2 runs g times in parallel, one time for each rail. No rail waits for a different rail. Phase 1 makes this possible, because it gives each GPU an equal slice.</p></div>
+<h3 id="r3">Rule 3: do not wait for a full phase</h3>
+<div class="prose"><p>If each phase waits for the one before, the links take turns, and each one is idle for much of the time. Cut the slice into chunks. When chunk 0 is reduced, send it, and reduce chunk 1 at the same time. Then the slowest link sets the time, not the sum of all links.</p></div>
+<h3 id="handoff">Rule 4: the handoff must be correct</h3>
+<div class="prose"><p>The two tiers meet in GPU memory. At this point, you need three guarantees. Most errors in hierarchical kernels are here.</p></div>
+<div class="tbl "><table><thead><tr><th>Handoff</th><th>What can go wrong</th><th>Who gives the guarantee</th></tr></thead><tbody><tr><td class="wrap"><b>NVLink → NIC</b>: the NIC reads data that peers wrote</td><td class="wrap">The NIC sends old data</td><td class="wrap">The peers signal with release order, or the packets have flags. Then the thread that posts reads the signal first.</td></tr><tr><td class="wrap"><b>NIC → GPU</b>: the kernel reads data that the NIC wrote</td><td class="wrap">The kernel adds old data</td><td class="wrap">CPU proxy: the flush, then the tail. GIN: a strong signal. MSCCL++: the atomic add, or a flag in each packet.</td></tr><tr><td class="wrap"><b>Credit</b>: a buffer is used again</td><td class="wrap">New data destroys data that is in use</td><td class="wrap">CPU proxy: head and <code>done</code>. GIN: credits of the inbox. MSCCL++ plans: two scratch buffers, used in turn.</td></tr></tbody></table></div>
+<h3 id="impl">Four real implementations</h3>
+<div class="prose"><p>The next figure shows the order of work for each implementation. Each row is one resource. Each number is a chunk. Select an implementation.</p></div>
+<figure class="fig " id="lane"><div id="laneB" role="group" aria-label="Select"></div><div class="ahead"><p class="acap">&nbsp;</p><button type="button" class="chip pbtn">Pause</button></div><div class="scroll"><svg viewBox="0 0 860 356" role="img" aria-label="Animation. A time chart with rows for the NVLink, the GPU kernel, the control path, and the NIC. Chunks move through the rows."></svg></div><div class="pkey"><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pd"/></svg><span><b>Payload.</b> The data of the message.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pf"/></svg><span><b>Control.</b> A command, a signal, or a counter.</span></div><div><svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="4" class="pc"/></svg><span><b>Compute.</b> The GPU adds or copies local data.</span></div></div><figcaption><b>Figure 8.</b> The order of work. The lengths are examples, so do not compare the total times. Compare who does the control work, and what operates in parallel.</figcaption></figure>
+<h3 id="i-nvls">A. NCCL NVLSTree with the CPU proxy</h3>
+<div class="prose"><p>This is the usual AllReduce between nodes on NVSwitch systems. The switch reduces the data inside the node. A tree connects the nodes, and the CPU proxy moves the data between them. <a href="../nccl-algorithms-deep-dive/#ar-nvlstree">The NCCL article</a> shows the tree.</p></div>
+<ul class="plain"><li><b>Up:</b> the switch adds the data of the node and gives the result to one GPU, the head of the channel.</li><li><b>Handoff:</b> the head writes to a slot and advances the tail. The proxy sees it and posts the send.</li><li><b>Across:</b> the proxy of the next node flushes and advances the tail. The kernel there adds its own node sum.</li><li><b>Down:</b> the final result returns through the tree. Each head gives it to the switch, and the switch copies it to all GPUs.</li><li><b>Rails:</b> different channels have different heads. Thus all GPUs and all NICs work.</li></ul>
+<div class="prose"><p>With UCCL-Tran, this algorithm does not change. Only the last part of the control path changes: the proxy calls the UCCL engine, and the chunk uses many paths.</p></div>
+<h3 id="i-rail">B. NCCL rail kernels with GIN</h3>
+<div class="prose"><p>These kernels contain the two tiers in one kernel, with no CPU proxy in the algorithm. One warp of each CTA operates the network. The other warps operate NVLink. <a class="cite" href="#src-RA">RA</a> <a class="cite" href="#src-RR">RR</a></p></div>
+<ul class="plain"><li><b>ReduceScatter, stage 0:</b> the worker warps read the same block from all GPUs of the node and add them. They write the result to an outbox. The network warp sends it to the rail peer that owns the block.</li><li><b>ReduceScatter, stage 1:</b> the worker warps reduce their own block. Then the network warp waits for the signals, and the workers add the data from the inbox.</li><li><b>AllGather:</b> the network warp runs a ring on the rail. When a chunk of 1 MiB arrives, the network warp sends it to the next node. At the same time, the other warps copy it to the node with multicast.</li></ul>
+<div class="prose"><p>Look at the AllGather. One signal of the NIC starts two actions: the next network hop, and the NVLink multicast. No CPU thread is between them. This is the best example of the value of IBGDA in a collective.</p></div>
+<div class="prose"><p>Put the two together, and you have a hierarchical AllReduce: <code>RailA2A</code>, then <code>RailRing</code>. NCCL does not have this combination in one kernel. Your program can call the two collectives one after the other.</p></div>
+<h3 id="i-ce">C. NCCL copy engines with the RMA proxy</h3>
+<div class="prose"><p>The AllGather uses a direct exchange on the rail. One operation in the stream starts the puts to all other nodes. For each chunk, the stream waits for its signal. Then the copy engine sends the chunk to the other GPUs of the node. A ring is also there, but it is off by default.</p></div>
+<h3 id="i-ms">D. An MSCCL++ plan</h3>
+<div class="prose"><p>The AllReduce plan for several nodes has the same three phases. It is for small messages, so it selects few steps, not few bytes. <a class="cite" href="#src-MA">MA</a></p></div>
+<div class="code"><div class="bar"><span>The plan of MSCCL++, shortened from allreduce_multi_nodes.py</span><span><span class="lang">Python</span><button type="button" class="copy">Copy</button></span></div><pre><span class="c"># 1. Up: send each slice to its owner in the node, as packets over NVLink.</span>
+mem[peer, me].put_packets(scratch[peer][...], input[slice_of(peer)], tb_group=...)
+rank.reduce(input[my_slice], [scratch[me][...] <span class="k">for</span> each local peer], packet=<span class="k">True</span>)
+
+<span class="c"># 2. Across: send my node sum to the same local rank on each other node.</span>
+port[me, remote].put_packets(scratch[remote][...], scratch[me][...], tb=0)
+rank.reduce(input[my_slice], [scratch[me][...] <span class="k">for</span> each remote node], packet=<span class="k">True</span>)
+
+<span class="c"># 3. Down: send the final slice to all GPUs in the node.</span>
+mem[peer, me].read_put_packets(scratch[peer][...], scratch[me][...], tb_group=...)</pre></div>
+<ul class="plain"><li><b>Packets on the two tiers.</b> Half of each packet is data, and the other half has a flag. The receiver polls the packets, so the network step needs no separate signal and no flush.</li><li><b>One network step.</b> Each GPU sends its full slice to all other nodes. A tree or a ring needs more steps.</li><li><b>More bytes.</b> For 4 nodes, each NIC sends 6 times the slice. The minimum is 1.5 times the slice. For small messages, this is a good exchange.</li><li><b>Engine.</b> The plan uses port channels with the host backend, so a CPU thread posts the put.</li></ul>
+<h3 id="i-a2a">The same idea for AlltoAll and experts</h3>
+<div class="prose"><p>An AlltoAll cannot reduce, but it can still use two tiers. In MSCCL++, the hierarchical dispatch for experts sends a token one time to a <b>gateway</b> GPU in the remote domain. The gateway copies it through NVLink to all GPUs there that need it. The network part uses the device backend.</p></div>
+<div class="prose"><p>NCCL has a similar idea, PXN. A GPU gives its data through NVLink to the GPU that is near the correct NIC. <a href="../nccl-algorithms-deep-dive/#aa-pxn">The NCCL article</a> explains PXN. UCCL-EP and DeepEP also use NVLink inside the domain and the network only between domains.</p></div>
+<h3>Side by side</h3>
+<div class="tbl "><table><thead><tr><th></th><th>A. NVLSTree</th><th>B. Rail kernels</th><th>C. Copy engines</th><th>D. MSCCL++ plan</th></tr></thead><tbody><tr><td class="wrap"><b>Collective</b></td><td class="wrap">AllReduce</td><td class="wrap">ReduceScatter, AllGather</td><td class="wrap">AllGather, AlltoAll</td><td class="wrap">AllReduce, or your own</td></tr><tr><td class="wrap"><b>Up</b></td><td class="wrap">Switch adds</td><td class="wrap">Warps read and add, or the switch adds</td><td class="wrap">None</td><td class="wrap">Packets to the owner, then add</td></tr><tr><td class="wrap"><b>Across</b></td><td class="wrap">Tree</td><td class="wrap">Direct exchange (RS), ring (AG)</td><td class="wrap">Direct exchange</td><td class="wrap">Direct exchange</td></tr><tr><td class="wrap"><b>Down</b></td><td class="wrap">Switch multicast</td><td class="wrap">Switch multicast</td><td class="wrap">Copy engine, unicast or multicast</td><td class="wrap">Packets to each peer</td></tr><tr><td class="wrap"><b>Engine</b></td><td class="wrap">CPU proxy, with any plugin</td><td class="wrap">GIN, direct or proxy</td><td class="wrap">RMA proxy</td><td class="wrap">Port channel, host</td></tr><tr><td class="wrap"><b>NIC → GPU</b></td><td class="wrap">Flush and tail</td><td class="wrap">Strong signal</td><td class="wrap">Strong signal, stream waits</td><td class="wrap">Flag in each packet</td></tr><tr><td class="wrap"><b>Best for</b></td><td class="wrap">General use</td><td class="wrap">Large messages in windows</td><td class="wrap">Free compute units</td><td class="wrap">Small messages</td></tr></tbody></table></div>
+<h3 id="calc">Calculate the time of each tier</h3>
+<div class="prose"><p>Use this model to see which tier sets the time of a large AllReduce. It is a simple calculation, not a prediction of NCCL. Change the values to agree with your system.</p></div>
+<div class="stepper" id="hc">
+<div class="row"><span class="lbl">Message size</span><input type="range" id="hS" min="16" max="33" value="28" aria-label="Message size"><span class="mono" id="hSv"></span></div>
+<div class="row"><span class="lbl">Nodes (N)</span><input type="range" id="hN" min="1" max="9" value="3" aria-label="Nodes"><span class="mono" id="hNv"></span></div>
+<div class="row"><span class="lbl">GPUs in a node (g)</span><span id="hG"></span></div>
+<div class="row"><span class="lbl">NVLink, one direction</span><input type="range" id="hU" min="50" max="900" step="10" value="360" aria-label="NVLink bandwidth"><span class="mono" id="hUv"></span></div>
+<div class="row"><span class="lbl">NIC of one GPU</span><span id="hB"></span></div>
+<div class="row"><span class="lbl">Work inside the node</span><span id="hM"></span></div>
+<div class="row"><span class="lbl">Chunk for the network</span><span id="hC"></span></div>
+<div class="row"><span class="lbl">Time of one handoff</span><input type="range" id="hL" min="1" max="20" step="0.5" value="4" aria-label="Handoff time"><span class="mono" id="hLv"></span></div>
+<div id="hBars"></div><div class="out3" id="hOut"></div><p class="simout" id="hTxt"></p></div>
+<div class="prose"><p>The formulas are short. S is the message size, and all values are for one GPU and one direction:</p></div>
+<div class="tbl "><table><thead><tr><th>Part</th><th>Bytes</th><th>Reason</th></tr></thead><tbody><tr><td class="wrap">NVLink, GPU to GPU</td><td class="wrap">2 × S × (g − 1) / g</td><td class="wrap">ReduceScatter and AllGather in the node</td></tr><tr><td class="wrap">NVLink, with the switch</td><td class="wrap">S + S / g</td><td class="wrap">The GPU sends S for the sum, and sends its slice one time for multicast</td></tr><tr><td class="wrap">Network</td><td class="wrap">2 × (S / g) × (N − 1) / N</td><td class="wrap">ReduceScatter and AllGather on the rail</td></tr><tr><td class="wrap">Time without a pipeline</td><td class="wrap">NVLink time + network time</td><td class="wrap">The links take turns</td></tr><tr><td class="wrap">Time with a pipeline</td><td class="wrap">The larger of the two, plus the time of the first chunk</td><td class="wrap">The links operate together</td></tr></tbody></table></div>
+<div class="prose"><p>Try 2 nodes with GPU-to-GPU work in the node and 400 Gb/s NICs. NVLink is the slower tier, not the network. This is a surprise for many people. Then select the switch and 4 or more nodes. Now the network sets the time.</p></div>
+</section>
+<section id="choose">
+<div class="eyebrow"><b>08</b> · Decision</div>
+<h2>Which engine do you need?</h2>
+<div class="tbl "><table><thead><tr><th>Your situation</th><th>Use</th><th>Reason</th></tr></thead><tbody><tr><td class="wrap">Training with large messages, standard buffers</td><td class="wrap">NCCL with its CPU proxy</td><td class="wrap">The message rate is low. The slots hide the latency.</td></tr><tr><td class="wrap">The same, but the network between racks is busy</td><td class="wrap">NCCL with UCCL-Tran, or more QPs in NCCL</td><td class="wrap">The problem is the path, not the control. IBGDA does not help.</td></tr><tr><td class="wrap">Large AllGather or ReduceScatter in registered windows</td><td class="wrap">NCCL rail kernels</td><td class="wrap">One kernel does the two tiers, with no CPU work between them.</td></tr><tr><td class="wrap">Communication must not take compute units</td><td class="wrap">NCCL with the zero-CTA policy</td><td class="wrap">Copy engines and the RMA proxy do the work.</td></tr><tr><td class="wrap">Small AllReduce on 2 or 4 nodes, for inference</td><td class="wrap">MSCCL++ plan</td><td class="wrap">One network step, and packets with flags</td></tr><tr><td class="wrap">Your own algorithm for an unusual topology</td><td class="wrap">MSCCL++ language</td><td class="wrap">You change a plan, not a kernel.</td></tr><tr><td class="wrap">Your own kernel that mixes compute and network</td><td class="wrap">NCCL device API, or MSCCL++ channels</td><td class="wrap">The two let a GPU thread send in the middle of a kernel.</td></tr><tr><td class="wrap">Many small messages to peers that change</td><td class="wrap">IBGDA (GIN direct, MSCCL++ device), or UCCL-EP</td><td class="wrap">Only these have a sufficient message rate.</td></tr><tr><td class="wrap">The same, on EFA or on AMD GPUs</td><td class="wrap">UCCL-EP</td><td class="wrap">The CPU repairs order and atomics.</td></tr></tbody></table></div>
+<h3 id="see">How to see which engine is active</h3>
+<div class="prose"><p>Set <code>NCCL_DEBUG=INFO</code> and <code>NCCL_DEBUG_SUBSYS=INIT,NET,TUNING</code>. Then look for these lines:</p></div>
+<div class="tbl "><table><thead><tr><th>Text in the log</th><th>Meaning</th></tr></thead><tbody><tr><td class="wrap"><code>[send] via NET/…</code></td><td class="wrap">This connection uses the CPU proxy. The name of the plugin follows.</td></tr><tr><td class="wrap"><code>/GDRDMA</code> in that line</td><td class="wrap">The NIC reads GPU memory directly.</td></tr><tr><td class="wrap"><code>Initialized NET plugin …</code></td><td class="wrap">The network plugin that NCCL uses</td></tr><tr><td class="wrap"><code>GIN: backend … using … connections</code></td><td class="wrap">GIN is ready, and the line gives the backend. It does not show that a collective uses it.</td></tr><tr><td class="wrap"><code>Multi-node collective not yet supported, fallback to nccl/rccl</code></td><td class="wrap">MSCCL++ had no plan, and it gave the call to NCCL.</td></tr></tbody></table></div>
+</section>
+<section id="puzzle">
+<div class="eyebrow"><b>09</b> · Test</div>
+<h2>Sixteen puzzles</h2>
+<div class="prose"><p>Some puzzles need a calculation. Each answer has an explanation, and your browser keeps your score.</p></div>
+<div class="qbar" id="qbar"><div><b id="qScore">0 / 16</b> <span id="qDone"></span></div><progress id="qProg" max="16" value="0" aria-label="Progress"></progress><button type="button" class="chip" id="qNext">Next open puzzle</button><button type="button" class="chip" id="qReset">Reset</button></div>
+<article class="q" id="q1" data-k="num" data-a="12.2" data-tol="0.15" data-u="million/s"><div class="qh"><span class="qn">1</span><p>A link has 400 Gb/s (50 GB/s). Each message has 4 KiB. How many million messages in one second fill the link? Give one decimal.</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">million/s</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>50 × 10⁹ / 4096 = 12.2 million messages in one second. The old CPU proxy in the chart cannot do this.</p><p class="ts-note">Read: <a href="#rate">The command rate</a></p></div></article>
+<article class="q" id="q2" data-k="mc" data-a="3"><div class="qh"><span class="qn">2</span><p>A Tree AllReduce in NCCL runs between two nodes. Who calls the send function of the network plugin?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>The GPU kernel</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>The service thread</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>The NIC of the receiver</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>The progress thread of the sender</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The kernel only writes the data and the counters. The progress thread sees them and calls isend.</p><p class="ts-note">Read: <a href="#proxy">The NCCL CPU proxy</a></p></div></article>
+<article class="q" id="q3" data-k="num" data-a="4" data-tol="0" data-u="MiB"><div class="qh"><span class="qn">3</span><p>An NCCL connection uses the Simple protocol with the default buffer. The receiver kernel stops. How many MiB can the sender kernel write to its slots before it must wait, if no slot becomes free?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">MiB</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>There are 8 slots of 512 KiB. After 8 chunks, the sender needs a credit.</p><p class="ts-note">Read: <a href="#proxy">Eight slots</a></p></div></article>
+<article class="q" id="q4" data-k="mc" data-a="0"><div class="qh"><span class="qn">4</span><p>Why does the receiver proxy do a flush for the Simple protocol?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>To make sure that earlier writes of the NIC are visible to the GPU</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>To make the NIC faster</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>To empty the completion queue</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>To free the slot</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The completion comes to the CPU. The payload goes to the GPU on a different path. The read makes sure that the payload is in GPU memory.</p><p class="ts-note">Read: <a href="#proxy">What the receiver does</a></p></div></article>
+<article class="q" id="q5" data-k="mc" data-a="0"><div class="qh"><span class="qn">5</span><p>Why does the LL protocol not need this flush?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>The kernel polls a flag in each line</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>LL uses TCP</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>The NIC does the flush for LL</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>LL has only one slot</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The flag is in the same line as the data. If the flag is new, the data is new.</p><p class="ts-note">Read: <a href="#proxy">What the receiver does</a></p></div></article>
+<article class="q" id="q6" data-k="mc" data-a="2"><div class="qh"><span class="qn">6</span><p>You move a kernel with gin.put to a cluster where the NIC has no direct backend. What stays the same?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>GDAKI</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>Proxy</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>The GIN interface</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>The doorbell</span></button></div><div class="ans" hidden><b class="verdict"></b><p>NCCL selects a backend at the start. The proxy backend executes the same calls.</p><p class="ts-note">Read: <a href="#gintypes">Two ways to do the same call</a></p></div></article>
+<article class="q" id="q7" data-k="mc" data-a="2"><div class="qh"><span class="qn">7</span><p>An AllReduce of 256 MiB runs on 4 HGX nodes with NCCL 2.32.7 and default settings. Which engine moves the data between the nodes?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>IBGDA, because the message is large</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>The copy engines</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>The CPU proxy</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>MSCCL++</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The rail kernels with GIN exist only for ReduceScatter and AllGather. The Ring and Tree kernels with GIN are off by default.</p><p class="ts-note">Read: <a href="#ginwhen">When NCCL itself uses GIN</a></p></div></article>
+<article class="q" id="q8" data-k="mc" data-a="0"><div class="qh"><span class="qn">8</span><p>Why does the copy-engine path of NCCL not support ReduceScatter?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>A copy engine cannot add numbers</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>The NIC has only one QP</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>The CPU is too slow</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>NVLink has no multicast</span></button></div><div class="ans" hidden><b class="verdict"></b><p>Copy engines only copy. A reduction needs compute units or the switch.</p><p class="ts-note">Read: <a href="#ce">The third way: no kernel</a></p></div></article>
+<article class="q" id="q9" data-k="mc" data-a="1"><div class="qh"><span class="qn">9</span><p>A MSCCL++ port channel uses the default host mode. How does the receiver GPU learn that the data is there?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>A CPU thread at the receiver</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>The NIC writes the semaphore in GPU memory</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>A flag in each packet</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>A TCP message</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The signal is an RDMA atomic add. A CPU thread at the receiver is necessary only in the host-no-atomic mode.</p><p class="ts-note">Read: <a href="#mscclpp">The host backend</a></p></div></article>
+<article class="q" id="q10" data-k="mc" data-a="2"><div class="qh"><span class="qn">10</span><p>You load MSCCL++ 0.9.0 in place of NCCL and call an AllReduce of 64 MiB on 2 nodes. What happens?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>MSCCL++ runs a ring</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>MSCCL++ returns an error</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>MSCCL++ gives the call to NCCL</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>MSCCL++ makes a new plan</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The default plans stop at 2 MiB. The built-in selection for several nodes is empty, so the call goes to NCCL.</p><p class="ts-note">Read: <a href="#mscclpp">Plans</a></p></div></article>
+<article class="q" id="q11" data-k="mc" data-a="2"><div class="qh"><span class="qn">11</span><p>You set NCCL_NET_PLUGIN to UCCL. What changes in a hierarchical AllReduce?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>The algorithm</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>The kernel</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>The paths of the chunks in the network</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>The number of channels</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The plugin is below the proxy. The algorithm, the kernels, and the channels stay the same.</p><p class="ts-note">Read: <a href="#tran">UCCL-Tran</a></p></div></article>
+<article class="q" id="q12" data-k="num" data-a="16384" data-tol="0" data-u="chunks"><div class="qh"><span class="qn">12</span><p>UCCL-Tran sends 1 GiB with the default chunk size. How many chunks does it make?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">chunks</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>1 GiB / 64 KiB = 16,384 chunks.</p><p class="ts-note">Read: <a href="#tran">UCCL-Tran</a></p></div></article>
+<article class="q" id="q13" data-k="mc" data-a="3"><div class="qh"><span class="qn">13</span><p>Why does UCCL-EP put a 4-bit number in the immediate value on EFA?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>To find lost packets</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>To select a path</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>To encrypt the data</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>To apply counters in the correct order on a NIC without order</span></button></div><div class="ans" hidden><b class="verdict"></b><p>A counter must not change before the data that it announces. EFA has no order, so the receiver proxy uses the number.</p><p class="ts-note">Read: <a href="#ep">UCCL-EP</a></p></div></article>
+<article class="q" id="q14" data-k="num" data-a="16" data-tol="0.2" data-u="MB"><div class="qh"><span class="qn">14</span><p>An AllReduce of 80 MB runs on 5 nodes with 8 GPUs each. It is hierarchical, with ReduceScatter and AllGather on the rails. How many MB does each NIC send?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">MB</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>The slice is 10 MB. 2 × 10 × 4 / 5 = 16 MB.</p><p class="ts-note">Read: <a href="#calc">Calculate the time of each tier</a></p></div></article>
+<article class="q" id="q15" data-k="num" data-a="48" data-tol="0" data-u="KiB"><div class="qh"><span class="qn">15</span><p>The MSCCL++ plan runs on 4 nodes with 8 GPUs each. The message has 64 KiB. How many KiB does each NIC send, with the packet flags?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">KiB</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>The slice is 8 KiB. Each GPU sends it to 3 nodes, and packets have two times the size: 8 × 3 × 2 = 48 KiB.</p><p class="ts-note">Read: <a href="#i-ms">An MSCCL++ plan</a></p></div></article>
+<article class="q" id="q16" data-k="mc" data-a="1"><div class="qh"><span class="qn">16</span><p>A hierarchical collective has a pipeline with many chunks. NVLink needs 300 µs for its bytes, and the network needs 200 µs. What is the total time?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>NVLink takes 300 µs and the network takes 200 µs, thus 500 µs</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>Approximately 300 µs</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>Approximately 200 µs</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>250 µs</span></button></div><div class="ans" hidden><b class="verdict"></b><p>With a pipeline, the tiers operate together. The slower tier sets the time. Add a small time for the first chunk.</p><p class="ts-note">Read: <a href="#r3">Do not wait for a full phase</a></p></div></article>
+</section>
+<section id="sources">
+<div class="eyebrow"><b>10</b> · References</div>
+<h2>Sources and method</h2>
+<div class="prose"><p>The facts come from source code: NCCL 2.32.7 (tag <code>v2.32.7-1</code>), MSCCL++ 0.9.0 (commit <code>89910fa</code>, 2026-12-18), and UCCL (commit <code>0ac872f</code>, 2026-12-19). Other versions are different, because the three projects change quickly.</p></div>
+<div class="prose"><p>No measurement was made for this document. The times in the figures and in the calculator are examples or calculations. Where the text gives a measured value, it names the source.</p></div>
+<ul class="plain refs"><li id="src-PX"><b>[PX]</b> NCCL CPU proxy: <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/proxy.cc">proxy.cc</a>, <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net.cc">transport/net.cc</a></li><li id="src-IBP"><b>[IBP]</b> NCCL InfiniBand plugin: <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net_ib/p2p.cc">net_ib/p2p.cc</a>, <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/transport/net_ib/gin.cc">net_ib/gin.cc</a></li><li id="src-GI"><b>[GI]</b> NCCL GIN: <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/include/nccl_device/gin/gin_device_api.h">device API</a>, <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/include/nccl_device/gin/gdaki/gin_gdaki.h">GDAKI backend</a>, <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/gin/gin_host_proxy.cc">host proxy</a>, <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/plugin/gin.cc">backend order</a>, <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/sym_kernels.cc">kernel selection</a></li><li id="src-CE"><b>[CE]</b> NCCL copy engines and RMA: <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/ce_coll.cc">ce_coll.cc</a>, <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/rma/rma_proxy.cc">rma/rma_proxy.cc</a></li><li id="src-RA"><b>[RA]</b> NCCL rail ReduceScatter: <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/device/symmetric/reduce_scatter_gin.cuh">reduce_scatter_gin.cuh</a></li><li id="src-RR"><b>[RR]</b> NCCL rail AllGather: <a href="https://github.com/NVIDIA/nccl/blob/v2.32.7-1/src/device/symmetric/all_gather_gin.cuh">all_gather_gin.cuh</a></li><li id="src-MP"><b>[MP]</b> MSCCL++: <a href="https://github.com/microsoft/mscclpp/blob/89910fa4052ae43d3a5b6cc1adc887d107ee1b76/README.md">README</a>, <a href="https://github.com/microsoft/mscclpp/blob/89910fa4052ae43d3a5b6cc1adc887d107ee1b76/include/mscclpp/port_channel_device.hpp">port channel</a>, <a href="https://github.com/microsoft/mscclpp/blob/89910fa4052ae43d3a5b6cc1adc887d107ee1b76/src/core/port_channel.cc">proxy service</a>, <a href="https://github.com/microsoft/mscclpp/blob/89910fa4052ae43d3a5b6cc1adc887d107ee1b76/src/ext/nccl/algorithm_selector.cc">selection</a>, <a href="https://arxiv.org/abs/2504.09014">paper, arXiv 2504.09014</a></li><li id="src-MG"><b>[MG]</b> MSCCL++ device backend: <a href="https://github.com/microsoft/mscclpp/blob/89910fa4052ae43d3a5b6cc1adc887d107ee1b76/docs/guide/gpunetio.md">docs/guide/gpunetio.md</a>, <a href="https://github.com/microsoft/mscclpp/blob/89910fa4052ae43d3a5b6cc1adc887d107ee1b76/include/mscclpp/gpunetio_device.hpp">gpunetio_device.hpp</a></li><li id="src-MA"><b>[MA]</b> MSCCL++ plans for several nodes: <a href="https://github.com/microsoft/mscclpp/blob/89910fa4052ae43d3a5b6cc1adc887d107ee1b76/python/mscclpp/default_algos/allreduce_multi_nodes.py">allreduce_multi_nodes.py</a>, <a href="https://github.com/microsoft/mscclpp/blob/89910fa4052ae43d3a5b6cc1adc887d107ee1b76/python/mscclpp/__main__.py">default plans</a>, <a href="https://github.com/microsoft/mscclpp/blob/89910fa4052ae43d3a5b6cc1adc887d107ee1b76/src/ext/ep/dispatch/hierarchical_dispatch.cu">hierarchical dispatch</a></li><li id="src-UR"><b>[UR]</b> UCCL: <a href="https://github.com/uccl-project/uccl/blob/0ac872faa159278920bdf5900698bf8c7f386f1b/README.md">README</a></li><li id="src-UT"><b>[UT]</b> UCCL-Tran: <a href="https://github.com/uccl-project/uccl/blob/0ac872faa159278920bdf5900698bf8c7f386f1b/collective/rdma/transport.cc">transport.cc</a>, <a href="https://github.com/uccl-project/uccl/blob/0ac872faa159278920bdf5900698bf8c7f386f1b/collective/rdma/transport_config.h">transport_config.h</a>, <a href="https://github.com/uccl-project/uccl/blob/0ac872faa159278920bdf5900698bf8c7f386f1b/collective/rdma/nccl_plugin.cc">nccl_plugin.cc</a>, <a href="https://arxiv.org/abs/2504.17307">paper, arXiv 2504.17307</a></li><li id="src-UE"><b>[UE]</b> UCCL-EP: <a href="https://github.com/uccl-project/uccl/blob/0ac872faa159278920bdf5900698bf8c7f386f1b/ep/README.md">README</a>, <a href="https://github.com/uccl-project/uccl/blob/0ac872faa159278920bdf5900698bf8c7f386f1b/ep/src/proxy.cpp">proxy.cpp</a>, <a href="https://github.com/uccl-project/uccl/blob/0ac872faa159278920bdf5900698bf8c7f386f1b/ep/src/rdma.cpp">rdma.cpp</a>, <a href="https://arxiv.org/abs/2512.19849">paper, arXiv 2512.19849</a></li><li id="src-IB"><b>[IB]</b> Message rates of IBGDA and of a CPU proxy: <a href="https://developer.nvidia.com/blog/improving-network-performance-of-hpc-systems-using-nvidia-magnum-io-nvshmem-and-gpudirect-async/">NVIDIA blog, 2022</a></li></ul>
+</section>
+<footer class="foot"><span>Written 2026-12-20. The times in the figures are examples, except where the text names a measurement.</span></footer>
+</main></div>
+<script>
+(function(){
+'use strict';
+var $=function(i){return document.getElementById(i)};
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+function out(el,items){el.innerHTML=items.map(function(o){return '<div class="o '+(o[3]||'')+'"><span class="k">'+o[0]+'</span><span class="v">'+o[1]+'</span><span class="r">'+o[2]+'</span></div>'}).join('')}
+function seg(el,opts,cur,cb){el.className='chips';opts.forEach(function(o){var b=document.createElement('button');b.type='button';b.className='chip';b.textContent=o[0];b.setAttribute('aria-pressed',String(o[1]===cur));b.onclick=function(){[].forEach.call(el.children,function(c){c.setAttribute('aria-pressed','false')});b.setAttribute('aria-pressed','true');cb(o[1])};el.appendChild(b)})}
+function bytes(b){var u=['B','KiB','MiB','GiB','TiB'],i=0;while(b>=1024&&i<4){b/=1024;i++}return (b>=100||b===Math.round(b)?Math.round(b):b.toFixed(1))+' '+u[i]}
+function sig(x){return x>=100?Math.round(x).toLocaleString('en-US'):x>=10?x.toFixed(1):x>=1?x.toFixed(2):x.toPrecision(2)}
+
+/* copy */
+document.querySelectorAll('.code .copy').forEach(function(b){b.onclick=function(){var t=b.closest('.code').querySelector('pre').textContent;navigator.clipboard.writeText(t).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1200)},function(){b.textContent='Select the text'})}});
+
+
+/* nav position */
+if('IntersectionObserver' in window){var links={};document.querySelectorAll('nav.index a').forEach(function(a){links[a.getAttribute('href').slice(1)]=a});
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){for(var k in links)links[k].classList.remove('on');links[e.target.id].classList.add('on')}})},{rootMargin:'-15% 0px -75% 0px'});
+document.querySelectorAll('main section[id]').forEach(function(s){io.observe(s)})}
+var col=['var(--s1)','var(--s2)','var(--s3)','var(--s4)'];
+var RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function ease(t){return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2}
+function pop(k){var n=0;while(k){n+=k&1;k>>=1}return n}
+
+/* player: one clock and one button for each figure */
+function player(fig,dur,draw,still){var btn=fig.querySelector('.pbtn'),on=!RM,vis=false,t=RM?still:0,last=0,raf=0;
+function label(){btn.innerHTML=on?'<span aria-hidden="true">❚❚</span> Pause':'<span aria-hidden="true">▶</span> Play'}
+function tick(n){raf=0;if(!on||!vis)return;if(last)t=(t+Math.min(n-last,100))%dur;last=n;draw(t);raf=requestAnimationFrame(tick)}
+function go(){if(on&&vis&&!raf){last=0;raf=requestAnimationFrame(tick)}}
+btn.onclick=function(){on=!on;label();go()};label();draw(t);
+if('IntersectionObserver' in window)new IntersectionObserver(function(e){vis=e[e.length-1].isIntersecting;go()},{rootMargin:'80px'}).observe(fig);else{vis=true;go()}
+return {pause:function(){if(on){on=false;label()}},set:function(x){t=x}}}
+
+function along(p,f){var L=[0],i;for(i=1;i<p.length;i++)L[i]=L[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);var d=f*L[L.length-1];for(i=1;i<p.length-1&&L[i]<d;i++);var g=L[i]-L[i-1]?(d-L[i-1])/(L[i]-L[i-1]):1;return [p[i-1][0]+(p[i][0]-p[i-1][0])*g,p[i-1][1]+(p[i][1]-p[i-1][1])*g]}
+function R(x,y,w,h,c,r){return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+(r==null?6:r)+'" class="'+c+'"/>'}
+function X(x,y,t,c,a){return '<text x="'+x+'" y="'+y+'" class="'+(c||'ti')+'"'+(a?' text-anchor="'+a+'"':'')+'>'+esc(t)+'</text>'}
+function M(x,y,t,c){return X(x,y,t,c,'middle')}
+function PL(p,c,m){return '<path d="M'+p.map(function(q){return q.join(',')}).join(' L')+'" class="'+c+'"'+(m?' marker-end="url(#'+m+')"':'')+'/>'}
+function tk(p,c,s){s=s||18;return '<rect x="'+(p[0]-s/2).toFixed(1)+'" y="'+(p[1]-s/2).toFixed(1)+'" width="'+s+'" height="'+s+'" rx="4" class="'+c+'" style="stroke:var(--ink);stroke-width:1.2"/>'}
+function cl(x){return Math.max(0,Math.min(1,x))}
+
+/* figure 1: one message, eight engines */
+(function(){var f=$('eng'),svg=f.querySelector('svg'),cap=f.querySelector('.acap'),T=1900,was='',cur=0,pl;
+var W={km:[[68,208],[160,208]],kc:[[68,186],[68,104]],cn:[[114,104],[114,140],[238,140],[238,72],[304,72],[304,180]],cc:[[68,72],[166,72]],en:[[214,72],[304,72],[304,180]],
+net:[[160,208],[304,208],[556,208],[700,208]],sig:[[304,222],[556,222],[700,222]],kn:[[68,230],[68,276],[304,276],[304,236]],nc:[[556,180],[556,72],[646,72]],ck:[[792,104],[792,186]],mk:[[700,208],[792,208]],many:[[160,208],[304,208],[556,208],[700,208]]};
+W.cn=W.en;
+var E=[
+['NCCL CPU proxy',['kernel','memory'],['Progress thread'],['Progress thread'],[['km',0,'Copy','The kernel copies a chunk to a slot in GPU memory.'],['kc',1,'Tell CPU','The kernel writes the size and the tail. The progress thread polls them.'],['cn',1,'Post','The thread calls isend. The plugin posts the work request.'],['net',0,'Transfer','The NICs move the chunk from GPU memory to GPU memory.'],['nc',1,'Complete','The progress thread of the receiver finds the completion.'],['ck',1,'Tell GPU','After a flush, the thread advances the tail. The kernel can read the chunk.']]],
+['NCCL GIN direct',['kernel','memory'],[],[],[['kn',1,'Post','A GPU thread writes the WQE and rings the doorbell. No CPU thread helps.'],['net',0,'Transfer','The NICs move the payload directly between the windows.'],['sig',1,'Signal','The NIC adds 1 to a signal in the memory of GPU B.'],['mk',1,'Poll','The kernel of GPU B polls the signal and continues.']]],
+['NCCL GIN proxy',['kernel','memory'],['GIN thread'],[],[['kc',1,'Command','The GPU thread writes a command to a queue in CPU memory.'],['cn',1,'Post','The CPU thread posts the write and the atomic add together.'],['net',0,'Transfer','The NICs move the payload directly between the windows.'],['sig',1,'Signal','The NIC adds 1 to a signal in the memory of GPU B.'],['mk',1,'Poll','The kernel of GPU B polls the signal and continues.']]],
+['NCCL copy engine',['stream','memory'],['RMA thread'],[],[['kc',1,'Start','One memory operation in the CUDA stream starts the puts. No kernel runs.'],['cn',1,'Post','The CPU thread posts the write and the atomic add.'],['net',0,'Transfer','The NICs move the payload directly between the windows.'],['sig',1,'Signal','The NIC adds 1 to a signal in the memory of GPU B.'],['mk',1,'Wait','The stream of GPU B waits for the value. Then a copy engine starts.']]],
+['MSCCL++ host',['kernel','memory'],['Proxy service'],[],[['kc',1,'Trigger','The GPU thread writes a 16-byte trigger to the FIFO.'],['cn',1,'Post','The proxy service posts the write and the atomic add.'],['net',0,'Transfer','The NICs move the payload between the registered buffers.'],['sig',1,'Signal','The NIC adds 1 to the semaphore in the memory of GPU B.'],['mk',1,'Poll','The kernel of GPU B polls the semaphore and continues.']]],
+['MSCCL++ device',['kernel','memory'],[],[],[['kn',1,'Post','A GPU thread writes two WQEs, a write and an atomic add. It rings the doorbell one time.'],['net',0,'Transfer','The NICs move the payload between the registered buffers.'],['sig',1,'Signal','The NIC adds 1 to the semaphore in the memory of GPU B.'],['mk',1,'Poll','The kernel of GPU B polls the semaphore and continues.']]],
+['UCCL-Tran',['kernel','memory'],['NCCL proxy','UCCL engine'],['UCCL + NCCL'],[['km',0,'Copy','The kernel of NCCL copies a chunk to a slot, as before.'],['kc',1,'Tell CPU','The kernel writes the size and the tail. NCCL does not change.'],['cc',1,'Hand over','The NCCL proxy calls isend. The call goes to a UCCL engine thread.'],['en',1,'Post','The engine cuts the message into chunks and posts them on many QPs.'],['many',0,'Transfer','The chunks use many paths, and they arrive in any order.'],['nc',1,'Complete','The engine of the receiver records the chunks and sends acknowledgments.'],['ck',1,'Tell GPU','The NCCL proxy advances the tail, as before.']]],
+['UCCL-EP',['kernel','memory'],['Proxy threads'],['Proxy threads'],[['kc',1,'Command','The GPU thread writes a 16-byte command to a queue in CPU memory.'],['cn',1,'Post','One of four CPU threads posts the write with the standard verbs library.'],['net',0,'Transfer','The NICs move the payload directly between GPU buffers.'],['nc',1,'Immediate','On EFA, an immediate value carries the counter. With native atomics, the NIC does this job.'],['ck',1,'Counter','The CPU thread adds the counter in the correct order. The GPU polls it.']]]];
+function draw(t){var e=E[cur],S=e[4],n=S.length,i=Math.min(n-1,Math.floor(t/T)%(n)),u=cl((t-i*T)/(T-500)),h='',j,s=S[i],used={},cpu=0;
+S.forEach(function(q,k){used[q[0]]=1;if(/^(kc|cn|cc|en|nc|ck)$/.test(q[0]))cpu++});
+if(was!==cur+'.'+i){was=cur+'.'+i;cap.innerHTML='<b>'+(i+1)+'. '+s[2]+'.</b> '+s[3]}
+h+=R(14,150,200,104,'frame',8)+X(24,168,'GPU A','tb')+R(646,150,200,104,'frame',8)+X(836,168,'GPU B','tb','end');
+h+=R(14,26,200,78,e[2].length?'frame':'bx2',8)+X(24,44,'CPU A','tb')+R(646,26,200,78,e[3].length?'frame':'bx2',8)+X(836,44,'CPU B','tb','end');
+for(var k in used){if(k==='many'){for(j=0;j<6;j++)h+=PL([[346,208],[386,166+j*17],[474,166+j*17],[514,208]],'lk'+(s[0]==='many'?' on':''));h+=PL([[160,208],[262,208]],'lk')+PL([[598,208],[700,208]],'lk')}else h+=PL(W[k],'lk'+(k===s[0]?' on':''))}
+h+=M(430,30,'CPU threads are in '+cpu+' of '+n+' steps','tb')+M(430,48,cpu?'(CPU threads: '+(e[2].length+e[3].length)+')':'(no CPU thread)','ts');
+if(!e[2].length)h+=M(114,80,'not in the data path','ts');else if(e[2].length===1)h+=R(24,56,180,34,'hst')+M(114,77,e[2][0]);else h+=R(24,56,88,34,'hst')+M(68,77,e[2][0])+R(120,56,88,34,'hst')+M(164,77,e[2][1]);
+if(!e[3].length)h+=M(746,80,'not in the data path','ts');else h+=R(656,56,180,34,'hst')+M(746,77,e[3][0]);
+h+=R(26,186,84,44,'acc')+M(68,212,e[1][0])+R(118,186,84,44,'bx')+M(160,212,e[1][1])+R(658,186,84,44,'bx')+M(700,212,'memory')+R(750,186,84,44,'acc')+M(792,212,e[1][0])+R(262,180,84,56,'dst')+M(304,200,'NIC A','tb')+R(514,180,84,56,'dst')+M(556,200,'NIC B','tb');
+if(s[0]==='many'){for(j=0;j<6;j++){var v=cl(u*1.5-[.1,.3,0,.4,.2,.5][j]);if(v>0&&v<1)h+=tk(along([[160,208],[304,208],[386,166+j*17],[474,166+j*17],[556,208],[700,208]],ease(v)),'pd',13)}}
+else if(u<1)h+=tk(along(W[s[0]],ease(u)),s[1]?'pf':'pd');
+if(used.sig&&u>=1&&S.slice(0,i+1).some(function(q){return q[0]==='sig'})||S.slice(0,i).some(function(q){return q[0]==='sig'}))h+=M(700,248,'signal + 1','ts');
+var w=832/n;S.forEach(function(q,k){h+=R(14+k*w,312,w-6,30,k===i?'acc':k<i?'cl':'bx2',5)+M(14+k*w+(w-6)/2,331,(k+1)+' '+q[2],k===i?'tb':'ts')});
+h+=X(14,366,'The steps of '+e[0]+'. The time of each step is equal here. In reality, it is not.','ts');svg.innerHTML=h}
+function start(){was='';pl=player(f,1e9,function(t){draw(t%(T*E[cur][4].length))},T*2.4)}
+start();
+seg($('engB'),E.map(function(e,i){return [e[0],i]}),0,function(v){cur=v;was='';pl.set(0);draw(0)})})();
+
+/* figure 2: slots */
+(function(){var f=$('slot'),svg=f.querySelector('svg'),cap=f.querySelector('.acap'),N=24,S=8,U=560,c=[],i,was='';
+for(i=0;i<N;i++){var p=c[i-1]||{f1:0,w1:0,a:0,fl:0,r1:0},b=c[i-S],o={};o.f0=Math.max(p.f1,b?b.done:0);o.f1=o.f0+.7;o.w0=Math.max(p.w1,o.f1+.4,b?b.r1+.3:0);o.w1=o.w0+1;o.a=o.w1+.7;o.done=o.w1+1.2;o.fl=Math.max(p.fl,o.a)+.5;o.r0=Math.max(p.r1,o.fl);o.r1=o.r0+(i>7&&i<12?1.9:.7);c.push(o)}
+var END=c[N-1].r1+1.5;
+function cnt(k,u){return c.filter(function(o){return o[k]<=u}).length}
+player(f,END*U,function(t){var u=t/U,h='',s,j,o,x,st,fill,g,tok='';
+function slotx(s){return 150+s*70}
+h+=X(14,34,'Sender','tb')+X(14,52,'buffer in GPU A','ts')+X(14,206,'Receiver','tb')+X(14,224,'buffer in GPU B','ts');
+for(g=0;g<2;g++)for(s=0;s<S;s++){o=null;for(j=s;j<N;j+=S)if((g?c[j].w0:c[j].f0)<=u)o=j;x=slotx(s);var y=g?184:12;st='free';fill=0;var q=o==null?null:c[o];
+if(q){if(!g){if(u<q.f1){st='write';fill=(u-q.f0)/.7}else if(u<q.w0){st='ready';fill=1}else if(u<q.done){st='send';fill=1}}
+else{if(u<q.a){st='posted'}else if(u<q.fl){st='flush';fill=1}else if(u<q.r0){st='ready';fill=1}else if(u<q.r1){st='read';fill=1-(u-q.r0)/(q.r1-q.r0)}}}
+var busy=st!=='free';h+=R(x,y,62,62,'cell',5)+(fill>0?'<rect x="'+x+'" y="'+(y+62-62*fill).toFixed(1)+'" width="62" height="'+(62*fill).toFixed(1)+'" rx="5" class="pd" opacity=".75"/>':'')+(busy&&q?M(x+31,y+30,String(o),'tb'):'')+M(x+31,y+50,st,'ti');h+=M(x+31,y+76,'slot '+s,'ts')}
+c.forEach(function(q,k){var v=(u-q.w0)/(q.a-q.w0);if(v>0&&v<1){var a=slotx(k%S)+31;tok+=tk([a,96+(v*80)],'pd',20)+M(a,100+v*80,String(k),'lnn')}
+var r=(u-q.r1)/.3;if(r>0&&r<1)tok+=tk([slotx(k%S)+31,184-r*80],'pf',12)});
+h+=tok+X(722,34,'sender kernel','ts')+X(722,52,'filled '+cnt('f1',u),'tb')+X(722,74,'done '+cnt('done',u),'tb')+X(722,206,'receiver proxy','ts')+X(722,224,'received '+cnt('a',u),'tb')+X(722,246,'flushed '+cnt('fl',u),'tb')+X(722,268,'done '+cnt('r1',u),'tb');
+var lim=cnt('f0',u)<N&&c[cnt('f0',u)]&&c[cnt('f0',u)].f0>u&&cnt('f1',u)===cnt('f0',u),inr=c.filter(function(q){return q.f0<=u&&q.done>u}).length;
+h+=R(14,292,832,36,'bx2',6)+X(26,315,'Sender slots in use: '+inr+' of 8','tb')+X(250,315,lim&&inr>=8?'The kernel waits. All slots are full.':u>=END-1.5?'All 24 chunks are complete.':c.some(function(q){return q.r0<=u&&q.r1>u&&q.r1-q.r0>1})?'The receiver kernel is slow now. Look at the number of full slots.':'The kernel can continue.','ti');svg.innerHTML=h;
+var m=c.some(function(q){return q.r0<=u&&q.r1>u&&q.r1-q.r0>1})?'s':'n';if(m!==was){was=m;cap.innerHTML=m==='s'?'<b>The receiver is slow.</b> Full slots stay full. The sender gets no permission, and its slots also fill.':'<b>24 chunks use 8 slots.</b> Chunk 8 uses slot 0 again, but only after chunk 0 is complete.'}},U*9)})();
+
+/* sequence diagrams */
+function seq(id,get,tog){var f=$(id),svg=f.querySelector('svg'),cap=f.querySelector('.acap'),T=1700,cur=0,was='',D=get;
+function draw(t){var d=D[cur],n=d.m.length,k=Math.min(n-1,Math.floor(t/T)),u=cl((t-k*T)/(T-600)),h='',L=d.l.length,w=832/L,H=+svg.getAttribute('viewBox').split(' ')[3],dy=(H-74)/Math.max(n,d.min||0);
+if(t>=n*T){k=n-1;u=1}
+function cx(i){return 14+w*i+w/2}
+d.l.forEach(function(l,i){h+=PL([[cx(i),44],[cx(i),H-8]],'life')+R(14+w*i+4,6,w-8,38,l[2])+M(cx(i),22,l[0],'tb')+M(cx(i),37,l[1],'ts')});
+d.m.forEach(function(m,i){if(i>k)return;var y=72+i*dy,a=cx(m[0]),b=cx(m[1]),on=i===k,v=on?ease(u):1,c=m[2];
+if(a===b){var tw=m[3].length*6.7+16,x=Math.max(14,Math.min(846-tw,a-tw/2));h+=R(x.toFixed(1),y-13,tw.toFixed(1),24,c===2?'cpb':on?'acc':'bx',5)+M(x+tw/2,y+3.5,m[3],'ti')}
+else{var e=a+(b-a)*v,dir=b>a?-1:1;h+=PL([[a,y+8],[(i<k||u>=1?b+dir*1:e).toFixed(1),y+8]],'e '+(c?'c':'a')+(m[5]?' dashx':''),i<k||u>=1?(c?'arc':'ara'):'');var tw2=m[3].length*6.7+10,mx=Math.max(14+tw2/2,Math.min(846-tw2/2,(a+b)/2));h+='<rect x="'+(mx-tw2/2).toFixed(1)+'" y="'+(y-13)+'" width="'+tw2.toFixed(1)+'" height="16" style="fill:var(--paper)" opacity=".92"/>'+M(mx,y-1,m[3],'ti');if(on&&u<1)h+=tk([e,y+8],c?'pf':'pd',14)}});
+svg.innerHTML=h;var s=cur+'.'+k;if(s!==was){was=s;cap.innerHTML='<b>'+(k+1)+'.</b> '+d.m[k][4]}}
+var pl=player(f,1e9,function(t){draw(t%(D[cur].m.length*T+1800))},T*99);
+if(RM)draw(D[cur].m.length*T);
+if(tog)seg($(id+'B'),D.map(function(d,i){return [d.n,i]}),0,function(v){cur=v;was='';pl.set(RM?D[v].m.length*T:0);draw(RM?D[v].m.length*T:0)})}
+seq('cts',[{l:[['Sender proxy','CPU thread','hst'],['Sender NIC','','dst'],['Receiver NIC','','dst'],['Receiver proxy','CPU thread','hst'],['GPU B','memory','acc']],m:[
+[3,0,1,'CTS: address, keys, size, tag','The receiver proxy calls irecv. It writes the clear-to-send entry into the memory of the sender.'],
+[0,0,1,'isend finds the entry','The sender proxy calls isend. If the entry is not there, isend returns and tries again later.'],
+[0,1,1,'post: write + immediate','The plugin posts the work request. The last one has the immediate value.'],
+[1,2,0,'payload packets','The NIC reads the chunk from GPU memory and sends it.'],
+[2,4,0,'DMA write to the slot','The NIC of the receiver writes the packets to GPU memory.'],
+[2,3,1,'completion, immediate value','Only the write with the immediate value makes a completion at the receiver.'],
+[3,4,1,'flush: read from GPU memory','The read makes sure that all earlier writes are visible to the GPU.'],
+[3,4,1,'tail + 1','The kernel polls the tail. Now it can read the chunk.']]}]);
+seq('gin1',[{n:'Direct: GDAKI',l:[['GPU A','kernel thread','acc'],['Work queues','GPU memory','bx'],['NIC A','','dst'],['NIC B','','dst'],['GPU B','memory','acc']],m:[
+[0,0,1,'group sync, one thread','All threads of the group finish their writes. One thread continues.'],
+[0,1,1,'WQE: write. WQE: atomic','The thread reserves two entries and writes them.'],
+[0,2,1,'doorbell','The thread writes to a register of the NIC, directly from the GPU.'],
+[1,2,1,'NIC reads the WQEs','The NIC reads the work requests from GPU memory.'],
+[2,3,0,'payload','The payload goes from window to window.'],
+[3,4,0,'DMA write','The NIC writes the payload to the window of GPU B.'],
+[3,4,1,'signal + 1','The atomic add comes after the write on the same QP. Thus the signal shows that the data is there.'],
+[2,0,1,'companion QP: counter','A second QP writes the counter of GPU A. The kernel polls it to use the source buffer again.']]},
+{n:'Proxy',l:[['GPU A','kernel thread','acc'],['GIN thread','CPU','hst'],['NIC A','','dst'],['NIC B','','dst'],['GPU B','memory','acc']],m:[
+[0,0,1,'group sync, one thread','All threads of the group finish their writes. One thread continues.'],
+[0,1,1,'command in the queue','The thread writes the command to the queue in CPU memory. Each 8-byte word has a valid flag.'],
+[1,1,1,'poll, up to 32 commands','The CPU thread finds the valid flags. It can take several commands in one pass.'],
+[1,2,1,'post: write + atomic','The CPU thread posts two work requests with one call.'],
+[2,3,0,'payload','The payload goes from window to window. The CPU does not touch it.'],
+[3,4,0,'DMA write','The NIC writes the payload to the window of GPU B.'],
+[3,4,1,'signal + 1','The atomic add comes after the write. No CPU thread at the receiver is necessary.'],
+[2,1,1,'completion','The CPU thread polls the completion queue.'],
+[1,0,1,'counter + 1','The CPU writes the counter of GPU A, with GDRCopy if it is available.']]}],1);
+seq('efa',[{l:[['GPU A','kernel','acc'],['Proxy A','CPU thread','hst'],['Proxy B','CPU thread','hst'],['Counter','CPU memory','bx'],['GPU B','kernel','acc']],m:[
+[0,1,1,'3 commands: write + add','The kernel writes three commands. Each one is a write with an add to the same counter.'],
+[1,2,0,'data 0, seq 0','The proxy posts writes with an immediate value. The value has the number of the write.'],
+[1,2,0,'data 2, seq 2 (early)','The network changes the order. Write 2 arrives before write 1.'],
+[2,3,1,'add for seq 0','Number 0 is the next expected number. The proxy applies it immediately.'],
+[2,2,1,'hold seq 2','Number 1 is not here. The proxy holds the add of number 2.'],
+[1,2,0,'data 1, seq 1','Write 1 arrives.'],
+[2,3,1,'add for seq 1, then seq 2','The proxy applies number 1, and then the number that it held.'],
+[4,3,1,'poll','The kernel polls the counter. All the data that the counter announces is there.']]}]);
+
+/* figure 5: paths */
+(function(){var f=$('spray'),svg=f.querySelector('svg'),cap=f.querySelector('.acap'),U=800,N=12,B=3,A=[],Z=[],i;
+var P=[0,4,2,5,1,0,4,3,2,5,1,4];
+for(i=0;i<N;i++){A.push({p:B,s:i*.75,e:i*.75+3});Z.push({p:P[i],s:i*.25,e:i*.25+(P[i]===B?3:1.2+.12*((i*5)%4))})}
+function pan(y0,d,t,title,sub){var h=X(14,y0+16,title,'tb')+X(14+title.length*7.8+14,y0+16,sub,'ts'),j,x;
+h+=R(14,y0+62,92,56,'dst')+M(60,y0+95,'NIC A','tb')+R(560,y0+62,92,56,'dst')+M(606,y0+95,'NIC B','tb');
+function py(j){return y0+36+j*21}
+for(j=0;j<6;j++)h+=PL([[106,y0+90],[160,py(j)],[506,py(j)],[560,y0+90]],j===B?'e w':'lk');
+d.forEach(function(q,k){var v=(t-q.s)/(q.e-q.s);if(v>0&&v<1){var p=along([[106,y0+90],[160,py(q.p)],[506,py(q.p)],[560,y0+90]],v);h+=tk(p,'pd',17)+M(p[0],p[1]+4,String(k),'lnn')}});
+var got=d.map(function(q){return q.e<=t}),nx=0;while(nx<N&&got[nx])nx++;
+for(j=0;j<N;j++){x=676+(j%6)*28.5;h+='<rect x="'+x+'" y="'+(y0+62+Math.floor(j/6)*30)+'" width="26" height="26" rx="4" class="'+(got[j]?(j<nx?'full2':'part2'):'cell')+'"/>'+M(x+13,y0+79+Math.floor(j/6)*30,String(j),'ts2')}
+h+=X(676,y0+52,'arrived '+got.filter(Boolean).length+' of 12','ti')+X(676,y0+142,nx<N?'next in order: '+nx:'all complete','ts');
+var end=Math.max.apply(0,d.map(function(q){return q.e}));h+=X(676,y0+158,t>=end?'time '+end.toFixed(1):'time '+Math.max(0,t).toFixed(1),'tb');return h}
+var was=-1;player(f,U*13.2,function(t){var u=t/U-.3;svg.innerHTML=pan(4,A,u,'One QP','all packets have the same header, so they use one path')+PL([[14,186],[846,186]],'rule')+pan(192,Z,u,'UCCL-Tran','each chunk selects a QP, and each QP has its own path');
+var k=u<4.6?0:u<11.2?1:2;if(k!==was){was=k;cap.innerHTML=['<b>The same 12 chunks.</b> The top connection is on the busy path, and it cannot leave.','<b>The bottom transfer is complete.</b> The top one still waits for the busy path.','<b>All chunks arrived.</b> In the bottom panel, the receiver put them in order.'][k]}},U*3.2)})();
+
+/* figure 7: hierarchical AllReduce with values */
+(function(){var f=$('tier'),svg=f.querySelector('svg'),cap=f.querySelector('.acap'),T=3000,was=-1,
+C=['<b>Start.</b> Each GPU has four blocks. All blocks of one GPU have the same value.','<b>Phase 1, up.</b> NVLink brings block k of all four GPUs to GPU k. The sums are 10 and 26.','<b>Phase 2, across.</b> Each GPU exchanges its node sum with the same GPU of the other node: 10 + 26 = 36.','<b>Phase 3, down.</b> Each GPU sends its final block to the other GPUs of its node.','<b>End.</b> All GPUs have 36 in all blocks.'];
+function gx(n,g){return 26+n*430+g*96}function ry(b){return 92+b*54}
+player(f,T*5,function(t){var s=Math.floor(t/T)%5,u=cl((t-s*T)/(T-900)),h='',tok='',n,g,b,v,cls,e=ease(u);if(s!==was){was=s;cap.innerHTML=C[s]}
+for(n=0;n<2;n++){h+=R(14+n*430,38,402,272,'frame',8)+X(26+n*430,57,'Node '+n,'tb')+X(404+n*430,57,s===1||s===3?'NVLink is active':'','ts','end');
+for(g=0;g<4;g++){h+=M(gx(n,g)+43,80,'GPU '+(n*4+g),'ti');for(b=0;b<4;b++){var own=b===g,base=n*4+g+1,sum=n?26:10;v=base;cls='cell';
+if(s===1){if(own&&u>=1){v=sum;cls='part2'}else if(!own&&u>.05)cls='gone'}
+if(s===2){if(own){v=u>=1?36:sum;cls=u>=1?'full2':'part2'}else cls='gone'}
+if(s===3){if(own||u>=1){v=36;cls='full2'}else cls='gone'}
+if(s===4){v=36;cls='full2'}
+h+=R(gx(n,g),ry(b),86,44,cls,5)+(cls==='gone'?'':M(gx(n,g)+43,ry(b)+27,String(v),'cv'));
+function mv(x0,x1,txt,c2){var x=x0+(x1-x0)*e;tok+=R(x.toFixed(1),ry(b)+7,86,30,c2,5).replace('/>',' style="stroke:var(--ink);stroke-width:1.3"/>')+M(x+43,ry(b)+27,txt,'cv')}
+if(u<1){if(s===1&&!own)mv(gx(n,g),gx(n,b),String(base),'cell');if(s===3&&!own)mv(gx(n,b),gx(n,g),'36','full2')}
+if(s===2&&own&&u<1)mv(gx(n,g),gx(1-n,g),String(sum),'part2')}}}
+h+=tok;['Start','1 Up: ReduceScatter','2 Across: AllReduce','3 Down: AllGather','End'].forEach(function(x,i){h+=R(14+i*167,326,160,28,i===s?'acc':i<s?'cl':'bx2',5)+M(94+i*167,344,x,i===s?'tb':'ts')});
+h+=X(14,380,s===2?'Network: 4 rails at the same time. Each NIC sends one block, not four.':s===1||s===3?'Network: idle in this phase. A pipeline can remove this idle time.':'','ts')+X(430,22,s===2?'4 rails':'','tb','middle');svg.innerHTML=h},T*2.5)})();
+
+/* figure 8: order of work */
+(function(){var f=$('lane'),svg=f.querySelector('svg'),cap=f.querySelector('.acap'),cur=0,was='',pl,X0=150,W=690;
+var LN=['NVLink','GPU','Control','NIC'],
+D=[['A. NVLSTree + CPU proxy',5,'CPU thread',[[0,1,0,'Switch adds','The switch adds the data of the node'],[2,.35,1,'Post','The proxy finds the tail and posts the send'],[3,1,0,'To root','The chunk goes to the root node'],[2,.35,1,'Flush, tail','The proxy of the root flushes and advances the tail'],[1,.5,2,'Add','The kernel of the root adds the two node sums'],[2,.35,1,'Post','The proxy of the root posts the result'],[3,1,0,'Return','The result goes back to the other node'],[2,.35,1,'Flush, tail','The proxy flushes and advances the tail'],[0,1,0,'Multicast','The switch copies the result to all GPUs']]],
+['B1. Rail ReduceScatter + GIN',5,'GPU warp',[[0,1,0,'Reduce','The worker warps reduce a block over the node'],[2,.2,1,'Put','The network warp posts the put'],[3,1,0,'To rail peer','The block goes to its owner on the rail'],[2,.2,1,'Signal','The network warp sees the signal'],[1,.5,2,'Add','The workers add the block from the inbox']]],
+['B2. Rail AllGather + GIN',6,'GPU warp',[[2,.2,1,'Put','The network warp posts the put to the next node'],[3,1,0,'Ring hop','The chunk goes to the next node'],[2,.2,1,'Signal','The NIC writes the signal, and all warps see it'],[0,1,0,'Multicast','The other warps copy the chunk to the node']]],
+['C. Copy engine + RMA',6,'CPU thread',[[2,.35,1,'Post','The RMA thread posts the put. One stream operation started all puts'],[3,1,0,'To rail peer','The chunk goes to the same GPU of the other node'],[1,.2,1,'Stream waits','The stream waits for the signal of the NIC'],[0,1,0,'Copy engine','A copy engine sends the chunk to the GPUs of the node']]],
+['D. MSCCL++ plan',1,'CPU thread',[[0,1,0,'Packets up','Each GPU sends packets to the owner of each slice'],[1,.6,2,'Add','The owner polls the flags and adds the packets'],[2,.35,1,'Post','The proxy service posts the put'],[3,1.6,0,'Exchange','The slice goes to all other nodes, with flags in the packets'],[1,.6,2,'Add','The owner polls the flags and adds the remote packets'],[0,1,0,'Packets down','The owner sends the final slice to each GPU'],[1,.5,2,'Unpack','Each GPU removes the flags']]]].map(function(d){
+var iv=[[],[],[],[]],ev=[],c,k,end=0;for(c=0;c<d[1];c++){var t=0;d[3].forEach(function(o,k){var a=iv[o[0]].slice().sort(function(p,q){return p[0]-q[0]}),s=t;a.forEach(function(p){if(s<p[1]-1e-9&&s+o[1]>p[0]+1e-9)s=p[1]});iv[o[0]].push([s,s+o[1]]);t=s+o[1];ev.push([c,k,s,t]);end=Math.max(end,t)})}
+return {n:d[0],c:d[1],w:d[2],o:d[3],e:ev,end:end}});
+var C=['pd','pf','pc'];
+function draw(t){var d=D[cur],u=t/620,h='',S=W/d.end,act={},tx=[],kk=[];
+LN.forEach(function(l,i){var y=14+i*52;h+=X(14,y+18,l,'tb')+X(14,y+34,['inside the node','add or wait',d.w,'between nodes'][i],'ts')+R(X0,y,W,42,'cell',5)});
+d.e.forEach(function(e){var o=d.o[e[1]],x=X0+e[2]*S,w=(e[3]-e[2])*S,v=cl((u-e[2])/(e[3]-e[2])),y=14+o[0]*52;if(v<=0)return;if(v<1){act[e[1]]=1;tx.push([e[0],o[4]])}
+h+='<rect x="'+(x+1).toFixed(1)+'" y="'+(y+3)+'" width="'+Math.max(1,(w-2)*v).toFixed(1)+'" height="36" rx="3" class="'+C[o[2]]+'"'+(v<1?' style="stroke:var(--ink);stroke-width:1.5"':'')+'/>'+(w>11?M(x+w/2,y+26,String(e[0]),'lnn'):'')});
+if(u<d.end)h+=PL([[X0+u*S,8],[X0+u*S,226]],'e');
+var n=d.o.length,w=832/n;h+=X(14,252,'The steps of one chunk','ts');d.o.forEach(function(o,k){h+=R((14+k*w).toFixed(1),262,(w-5).toFixed(1),44,act[k]?'acc':'bx2',5)+'<rect x="'+(14+k*w+5).toFixed(1)+'" y="268" width="9" height="9" rx="2" class="'+C[o[2]]+'"/>'+M(14+k*w+(w-5)/2+(n>7?3:0),276,LN[o[0]],'ts')+M(14+k*w+(w-5)/2,295,o[3],'ti')});
+var nic=0,nv=0;d.e.forEach(function(e){var q=cl((u-e[2])/(e[3]-e[2]))*(e[3]-e[2]);if(d.o[e[1]][0]===3)nic+=q;if(d.o[e[1]][0]===0)nv+=q});var el=Math.min(Math.max(u,.01),d.end);
+h+=X(14,338,'Busy until now:  NVLink '+Math.round(100*nv/el)+'%   NIC '+Math.round(100*nic/el)+'%','ti');svg.innerHTML=h;
+var key=cur+':'+tx.map(function(x){return x.join()}).join('|');if(key!==was){was=key;cap.innerHTML='<b>'+(u>=d.end?'End.':'At the same time: '+tx.length+(tx.length===1?' operation.':' operations.'))+'</b> '+(tx.length?'Chunk '+tx[0][0]+': '+tx[0][1]+'.':d.c===1?'This plan sends the full message in one pass.':'All '+d.c+' chunks are complete.')}}
+pl=player(f,1e9,function(t){draw(t%(D[cur].end*620+2600))},D[0].end*310);
+seg($('laneB'),D.map(function(d,i){return [d.n,i]}),0,function(v){cur=v;was='';pl.set(RM?D[v].end*310:0);draw(RM?D[v].end*310:0)})})();
+
+/* message rate chart */
+(function(){var svg=$('rateS'),tip=$('rateT'),box=$('rateViz'),L=[[100,'100 Gb/s'],[400,'400 Gb/s'],[800,'800 Gb/s']],x0=64,x1=742,y0=20,y1=330,a=6,b=22,lo=-3,hi=4;
+function x(l){return x0+(l-a)/(b-a)*(x1-x0)}function y(v){return y1-(Math.log10(v)-lo)/(hi-lo)*(y1-y0)}function rate(g,l){return g/8*1e3/Math.pow(2,l)}
+function fr(v){return v>=100?Math.round(v).toLocaleString('en-US')+' M/s':v>=1?v.toFixed(1)+' M/s':v>=.01?Math.round(v*1e3)+' k/s':(v*1e3).toFixed(1)+' k/s'}
+var h='',i;for(i=lo;i<=hi;i++)h+='<line x1="'+x0+'" x2="'+x1+'" y1="'+y(Math.pow(10,i))+'" y2="'+y(Math.pow(10,i))+'" class="grid"/>'+X(x0-8,y(Math.pow(10,i))+4,['1 k/s','10 k/s','100 k/s','1 M/s','10 M/s','100 M/s','1 G/s','10 G/s'][i-lo],'','end');
+for(i=a;i<=b;i+=2)h+=M(x(i),y1+20,bytes(Math.pow(2,i)));h+=M((x0+x1)/2,y1+42,'Message size');
+[[180,'IBGDA, 180 M/s'],[1.7,'CPU proxy, 1.7 M/s']].forEach(function(r){h+='<line x1="'+x0+'" x2="'+x1+'" y1="'+y(r[0])+'" y2="'+y(r[0])+'" style="stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:5 4"/>'+X(x1-4,y(r[0])-7,r[1],'dl','end')});
+L.forEach(function(g,j){h+='<line x1="'+x(a)+'" y1="'+y(rate(g[0],a))+'" x2="'+x(b)+'" y2="'+y(rate(g[0],b))+'" style="stroke:'+col[j]+';stroke-width:2"/>'});
+L.forEach(function(g,j){h+=X(x1+8,y(rate(g[0],b))+4+[6,2,-4][j],g[1],'dl')});
+h+='<line id="rateX" y1="'+y0+'" y2="'+y1+'" class="cross" style="display:none"/><g id="rateP"></g><rect x="'+x0+'" y="'+y0+'" width="'+(x1-x0)+'" height="'+(y1-y0)+'" fill="transparent" id="rateH"/>';svg.innerHTML=h;
+$('rateL').innerHTML=L.map(function(g,j){return '<span><i style="border-color:'+col[j]+'"></i>'+g[1]+'</span>'}).join('')+'<span><i class="ref"></i>Measured maximum rate</span>';
+$('rateD').innerHTML='<table><thead><tr><th>Message</th>'+L.map(function(g){return '<th>'+g[1]+'</th>'}).join('')+'</tr></thead><tbody>'+[6,8,10,12,14,16,18,19,20,22].map(function(l){return '<tr><td>'+bytes(Math.pow(2,l))+'</td>'+L.map(function(g){return '<td>'+fr(rate(g[0],l))+'</td>'}).join('')+'</tr>'}).join('')+'</tbody></table>';
+$('rateH').onpointermove=function(e){var r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*860/r.width,l=Math.max(a,Math.min(b,Math.round(a+(px-x0)/(x1-x0)*(b-a)))),q=$('rateX');q.style.display='';q.setAttribute('x1',x(l));q.setAttribute('x2',x(l));
+$('rateP').innerHTML=L.map(function(g,j){return '<circle cx="'+x(l)+'" cy="'+y(rate(g[0],l))+'" r="4.5" style="fill:'+col[j]+';stroke:var(--paper);stroke-width:2"/>'}).join('');
+tip.style.display='block';tip.innerHTML='<div><b>'+bytes(Math.pow(2,l))+'</b></div>'+L.map(function(g,j){return '<div><span><i style="border-color:'+col[j]+'"></i>'+g[1]+'</span><b>'+fr(rate(g[0],l))+'</b></div>'}).join('');
+var bb=box.getBoundingClientRect(),tx=e.clientX-bb.left+16;if(tx+210>bb.width)tx=Math.max(4,e.clientX-bb.left-216);tip.style.left=tx+'px';tip.style.top=(e.clientY-bb.top+12)+'px'};
+$('rateH').onpointerleave=function(){tip.style.display='none';$('rateX').style.display='none';$('rateP').innerHTML=''}})();
+
+/* tier calculator */
+(function(){var s={g:8,b:50,m:0,c:512};
+function us(x){return x>=1e6?(x/1e6).toFixed(2)+' s':x>=1e3?(x/1e3).toFixed(2)+' ms':x>=10?Math.round(x)+' µs':x.toFixed(1)+' µs'}
+function go(){var S=Math.pow(2,+$('hS').value),N=Math.pow(2,+$('hN').value),U=+$('hU').value,L=+$('hL').value,sl=S/s.g,up=s.m?S+sl:2*S*(s.g-1)/s.g,nb=2*sl*(N-1)/N,c=Math.min(s.c*1024,sl),tu=up/U/1e3,tn=nb/s.b/1e3,first=2*(L+c/s.b/1e3)+2*c/U/1e3,seq=tu+tn+2*L,pipe=Math.min(seq,Math.max(tu,tn)+first),mx=seq;
+$('hSv').textContent=bytes(S);$('hNv').textContent=N+' nodes, '+N*s.g+' GPUs';$('hUv').textContent=U+' GB/s';$('hLv').textContent=L+' µs';
+function bar(n,p,v){return '<div class="mr"><span class="mn">'+n+'</span><span class="mb hb">'+p.map(function(q){return '<i style="width:'+Math.max(.6,q[0]/mx*100)+'%;background:'+q[1]+'"></i>'}).join('')+'</span><span class="mv">'+us(v)+'</span></div>'}
+$('hBars').innerHTML=bar('NVLink work',[[tu,'var(--s1)']],tu)+bar('Network work',[[tn,'var(--s2)']],tn)+bar('One phase at a time',[[tu,'var(--s1)'],[tn,'var(--s2)'],[2*L,'var(--mute)']],seq)+bar('With a pipeline',[[pipe,'var(--s4)']],pipe);
+var ps=s.b*1e9/c;
+out($('hOut'),[['Bytes on NVLink, each GPU',bytes(up),s.m?'S + S / g':'2 × S × (g − 1) / g'],['Bytes on each NIC',bytes(nb),'2 × (S / g) × (N − 1) / N'],['Messages to fill the NIC',ps>=1e6?(ps/1e6).toFixed(1)+' M/s':Math.round(ps/1e3)+' k/s','for chunks of '+bytes(c)],['Speed-up of the pipeline',(seq/pipe).toFixed(2)+'×','the maximum is 2×']]);
+var w=tu>tn*1.05?'NVLink sets the time. A faster NIC does not help. '+(s.m?'':'Try the switch.'):tn>tu*1.05?'The network sets the time. More NVLink bandwidth does not help.':'The two tiers have almost the same time. This is a balanced system.';
+var e=$('hTxt');e.className='simout '+(c===sl&&sl<s.c*1024?'warn':'ok');e.innerHTML='<b>'+w+'</b> '+(sl<=s.c*1024?'The slice of one GPU is only one chunk, so a pipeline has no effect. The handoff time is important here.':'Each GPU sends its slice of '+bytes(sl)+' in '+Math.ceil(sl/c)+' chunks.')}
+seg($('hG'),[['4',4],['8',8],['72',72]],8,function(v){s.g=v;go()});seg($('hB'),[['200 Gb/s',25],['400 Gb/s',50],['800 Gb/s',100]],50,function(v){s.b=v;go()});seg($('hM'),[['GPU to GPU',0],['NVSwitch adds and copies',1]],0,function(v){s.m=v;go()});seg($('hC'),[['64 KiB',64],['512 KiB',512],['4 MiB',4096]],512,function(v){s.c=v;go()});
+['hS','hN','hU','hL'].forEach(function(i){$(i).oninput=go});go()})();
+
+/* puzzles */
+(function(){var K='gpu-network-engines:quiz1',S={};try{S=JSON.parse(store(K)||'{}')||{}}catch(e){S={}}
+var qs=[].slice.call(document.querySelectorAll('.q'));
+function apply(q){var s=S[q.id],k=q.dataset.k,a=q.dataset.a;q.classList.remove('ok','no');q.querySelector('.ans').hidden=!s;
+if(k==='mc')q.querySelectorAll('.opt').forEach(function(o){o.disabled=!!s;o.classList.toggle('right',!!s&&o.dataset.i===a);o.classList.toggle('wrong',!!s&&!s.ok&&o.dataset.i===s.v)});
+else q.querySelectorAll('input,button').forEach(function(x){x.disabled=!!s});
+if(!s)return;q.classList.add(s.ok?'ok':'no');q.querySelector('.verdict').textContent=(s.ok?'✓ Correct.':'✗ Not correct.')+(k==='num'?' The answer is '+(+a).toLocaleString('en-US')+(q.dataset.u?' '+q.dataset.u:'')+'.':'')}
+function bar(){var d=0,o=0;qs.forEach(function(q){var s=S[q.id];if(s){d++;if(s.ok)o++}});$('qScore').textContent=o+' / 16';$('qDone').textContent='correct, '+d+' answered';$('qProg').value=d}
+function set(q,v,ok){S[q.id]={v:v,ok:ok};store(K,JSON.stringify(S));apply(q);bar()}
+qs.forEach(function(q){if(q.dataset.k==='mc')q.querySelectorAll('.opt').forEach(function(o){o.onclick=function(){set(q,o.dataset.i,o.dataset.i===q.dataset.a)}});
+else{var f=q.querySelector('form'),i=f.querySelector('input');i.oninput=function(){i.setCustomValidity('')};f.onsubmit=function(e){e.preventDefault();var v=parseFloat(i.value.replace(/,/g,''));if(isNaN(v)){i.setCustomValidity('Write a number.');i.reportValidity();return}set(q,i.value,Math.abs(v-+q.dataset.a)<=+q.dataset.tol+1e-9)};
+f.querySelector('.show').onclick=function(){set(q,'',false)};if(S[q.id])i.value=S[q.id].v}apply(q)});
+$('qNext').onclick=function(){var q=qs.filter(function(q){return !S[q.id]})[0];if(q)q.scrollIntoView({behavior:'smooth',block:'start'})};
+$('qReset').onclick=function(){if(!confirm('Delete all answers?'))return;S={};store(K,'{}');qs.forEach(function(q){var i=q.querySelector('input');if(i)i.value='';apply(q)});bar()};bar()})();
+})();
+</script>
+</body></html>

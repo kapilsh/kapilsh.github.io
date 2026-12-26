@@ -25,7 +25,7 @@ const kicker = art.header.kicker || m.kind;
 const minutes = Math.max(1, Math.ceil(art.words / 180));
 
 // breadcrumb: Artifacts › [Collection ›] Page
-const crumbs = [{ label: 'Artifacts', href: '/claude-artifacts/' },
+const crumbs = [{ label: 'AI Artifacts', href: '/claude-artifacts/' },
   ...(multi && page.index > 0 ? [{ label: m.title, href: `/claude-artifacts/${a.id}/` }] : []),
   { label: multi && page.index > 0 ? title : m.title }];
 
@@ -56,7 +56,7 @@ const url = new URL(page.url, Astro.site).href;
       extra={art.figures ? `${art.figures} figures` : undefined} />
     <Toc headings={art.toc} variant="inline" />
     <div class:list={["artifact", art.bodyClass]}><Fragment set:html={art.html} /></div>
-    <ArticleFooter title={title} url={url} categories={[{ label: 'Claude Artifacts', href: '/claude-artifacts/' }, { label: m.kind }]} tags={tags} />
+    <ArticleFooter title={title} url={url} categories={[{ label: 'AI Artifacts', href: '/claude-artifacts/' }, { label: m.kind }]} tags={tags} />
   </article>
   <Related items={related} />
   <PrevNext prev={link(prev)} next={link(next)} prevLabel={multi ? 'Previous' : 'Older'} nextLabel={multi ? 'Next' : 'Newer'} />

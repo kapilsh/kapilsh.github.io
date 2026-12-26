@@ -1,0 +1,14 @@
+{
+  "title": "GPU Network Engines Deep Dive",
+  "kind": "Reference · GPU Networking",
+  "description": "Who operates the NIC for a GPU collective: the NCCL CPU proxy, IBGDA in NCCL (GIN), copy engines, MSCCL++ port channels and plans, UCCL-Tran, and UCCL-EP. Then how these engines join NVLink and the network in one hierarchical collective, with four real implementations side by side. Looping animations, a message rate chart, a tier calculator, and 16 puzzles.",
+  "tags": [
+    "NCCL",
+    "IBGDA",
+    "MSCCL++",
+    "UCCL",
+    "Hierarchical Collectives"
+  ],
+  "date": "2026-12-20T07:33:38-05:00",
+  "updated": "2026-12-20T07:33:38-05:00"
+}

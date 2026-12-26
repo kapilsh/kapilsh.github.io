@@ -1,0 +1,13 @@
+{
+  "title": "CUDA Graphs Deep Dive",
+  "kind": "Reference · CUDA",
+  "description": "CUDA graphs at the runtime level, from the CUDA 13.5 Programming Guide: object model, stream capture rules and modes, invalidation, update, conditional and memory nodes, device launch — plus gotchas collected from public debugging reports.",
+  "tags": [
+    "CUDA",
+    "CUDA Graphs",
+    "Runtime API",
+    "Debugging"
+  ],
+  "date": "2026-11-18T09:42:33-05:00",
+  "updated": "2026-12-13T22:38:33-05:00"
+}

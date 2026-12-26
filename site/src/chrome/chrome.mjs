@@ -14,6 +14,7 @@ export const SITE = {
 
 export const NAV = [
   { href: '/', label: 'Home', icon: 'mark', match: (p) => p === '/' || /^\/page\d+\/$/.test(p) },
+  { href: '/claude-artifacts/', label: 'AI Artifacts', icon: 'flask' },
   { href: '/categories/', label: 'Categories', icon: 'categories' },
   { href: '/tags/', label: 'Tags', icon: 'tags' },
   { href: '/archives/', label: 'Archives', icon: 'archives' },
@@ -22,15 +23,14 @@ export const NAV = [
   { href: '/about/', label: 'About', icon: 'about' },
 ];
 
-// Standalone apps. Claude Artifacts now lives in this repo; the others are
-// still separate GitHub Pages project sites under the same domain.
+// Standalone apps: separate GitHub Pages project sites under the same domain.
+// (AI Artifacts, formerly a separate app too, now lives in this repo — see NAV.)
 export const APPS = [
   { href: '/shardlock/', label: 'Shardlock', icon: 'shardlock' },
   { href: '/perfessor/', label: 'Perfessor', icon: 'perfessor' },
   { href: '/cuda-quiz/', label: 'CUDA Quiz', icon: 'cuda' },
   { href: '/nano-shards/', label: 'Nano Shards', icon: 'nano' },
   { href: '/memory_viz/', label: 'Memory Viz', icon: 'memory' },
-  { href: '/claude-artifacts/', label: 'Claude Artifacts', icon: 'flask' },
 ];
 
 export const SOCIAL = [

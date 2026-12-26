@@ -1,0 +1,13 @@
+{
+  "title": "PyTorch CUDA Graphs",
+  "kind": "Reference · PyTorch",
+  "description": "How PyTorch captures and replays CUDA graphs: the capture lifecycle, private memory pools, graph-safe RNG, make_graphed_callables, conditional nodes, and Inductor CUDA graph trees. Written from source.",
+  "tags": [
+    "PyTorch",
+    "CUDA",
+    "CUDA Graphs",
+    "Inductor"
+  ],
+  "date": "2026-11-17T10:31:22-05:00",
+  "updated": "2026-12-13T22:38:33-05:00"
+}

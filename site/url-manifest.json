@@ -1,5 +1,5 @@
 {
- "generated": "2026-12-25T08:28:56.550Z",
+ "generated": "2026-12-26T07:25:58.618Z",
  "pages": {
   "/about/": [],
   "/archives/": [],
@@ -721,10 +721,48 @@
   "/claude-artifacts/ai-systems-notes/m3-cpu-scheduling.html": [],
   "/claude-artifacts/ai-systems-notes/m4-io-net-containers.html": [],
   "/claude-artifacts/comm-compute-fusion/": [],
+  "/claude-artifacts/cuda-graphs/": [],
+  "/claude-artifacts/cuda-graphs-deep-dive/": [],
+  "/claude-artifacts/gpu-network-engines-deep-dive/": [
+   "cts-h",
+   "gintypes",
+   "ginwhen",
+   "ce",
+   "gpunetio",
+   "tran",
+   "ep",
+   "rate",
+   "lat",
+   "win",
+   "r1",
+   "r2",
+   "r3",
+   "handoff",
+   "impl",
+   "i-nvls",
+   "i-rail",
+   "i-ce",
+   "i-ms",
+   "i-a2a",
+   "calc",
+   "see"
+  ],
   "/claude-artifacts/": [],
+  "/claude-artifacts/nccl-algorithms-deep-dive/": [
+   "math",
+   "ar-nvls",
+   "ar-nvlstree",
+   "ag-nvls",
+   "ag-rail",
+   "rs-rail",
+   "aa-pxn"
+  ],
+  "/claude-artifacts/nccl-numerics-deep-dive/": [],
+  "/claude-artifacts/nccl-p2p-deep-dive/": [],
   "/claude-artifacts/pytorch-allocator-map/": [
    "walkthrough"
-  ]
+  ],
+  "/claude-artifacts/rdma-ibgda-deep-dive/": []
  },
  "files": [
   "/assets/015a8f26-68c3-4c34-8f18-1f75353fc899.png",
@@ -1037,6 +1075,8 @@
   "/claude-artifacts/ai-systems-notes/drills/m5_rack.sh",
   "/claude-artifacts/ai-systems-notes/drills/report.sh",
   "/claude-artifacts/favicon.svg",
+  "/claude-artifacts/rdma-ibgda-deep-dive/rc_put_signal.cc",
+  "/claude-artifacts/rdma-ibgda-deep-dive/softnic.cu",
   "/feed.xml",
   "/robots.txt",
   "/sitemap.xml"

@@ -75,7 +75,6 @@ body {
   padding-inline: 20px; padding-block: 0 64px;
 }
 .wrap { max-width: 1000px; margin: 0 auto; }
-.col { max-width: 68ch; }
 a { color: var(--comp); text-underline-offset: 2px; }
 a:focus-visible { outline: 2px solid var(--comp); outline-offset: 2px; border-radius: 2px; }
 code { font-family: var(--mono); font-size: 0.82em; background: var(--code-bg); padding: 0.08em 0.35em; border-radius: 3px; overflow-wrap: anywhere; }
@@ -114,14 +113,14 @@ ul.plain { margin: 0 0 14px; padding-left: 1.2em; }
 ul.plain li { margin-bottom: 8px; }
 ul.plain li::marker { color: var(--muted); }
 
-.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-family: var(--display); font-size: 15px; margin: 0 0 22px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; max-width: 68ch; }
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; font-family: var(--display); font-size: 15px; margin: 0 0 22px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px; }
 .facts dt { color: var(--muted); font-weight: 500; }
 .facts dd { margin: 0; min-width: 0; }
 
 figure { margin: 28px 0 26px; background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; padding: 18px 18px 14px; }
 .scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 figure svg { display: block; width: 100%; min-width: 660px; height: auto; color: var(--fg); }
-figcaption { font-family: var(--display); font-size: 14.5px; line-height: 1.5; color: var(--muted); margin-top: 12px; max-width: 80ch; }
+figcaption { font-family: var(--display); font-size: 14.5px; line-height: 1.5; color: var(--muted); margin-top: 12px; }
 figcaption b { color: var(--fg); font-weight: 600; }
 
 .tbl { overflow-x: auto; margin: 18px 0 26px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); }
@@ -132,7 +131,7 @@ tr:last-child td { border-bottom: 0; }
 td:first-child { font-weight: 600; white-space: nowrap; }
 td a { color: var(--fg); }
 
-dl.gloss { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0 0 18px; max-width: 76ch; }
+dl.gloss { display: grid; grid-template-columns: max-content 1fr; gap: 8px 20px; margin: 0 0 18px; }
 dl.gloss dt { font-family: var(--mono); font-size: 14px; font-weight: 500; padding-top: 3px; }
 dl.gloss dd { margin: 0; min-width: 0; }
 @media (max-width: 560px) {
@@ -1189,7 +1188,6 @@ svg .big { font-size: 17px; font-weight: 700; }
     <li><a href="https://docs.nvidia.com/cuda/parallel-thread-execution/index.html">NVIDIA PTX ISA (multimem instructions and multimem addresses)</a></li>
     <li><a href="https://nvidia.github.io/cccl/unstable/libcudacxx/ptx/instructions/multimem_red.html">CCCL libcu++: multimem.red</a> and <a href="https://nvidia.github.io/cccl/unstable/libcudacxx/ptx/instructions/cp_async_bulk.html">cp.async.bulk (cluster multicast)</a></li>
   </ol>
-  <footer>Text follows ASD-STE100 rules: short sentences, active voice, present tense, and one topic for each paragraph. Technical names are kept as they appear in each project.</footer>
 </section>
 
 </div>
