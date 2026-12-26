@@ -1,0 +1,14 @@
+{
+  "_comment": "Old URLs/anchors deliberately not carried over. check-urls.mjs accepts these.",
+  "retired": {
+    "/assets/js/data/mathjax.js": "Chirpy's MathJax config (math is KaTeX, rendered at build time)",
+    "/assets/js/data/search.json": "Chirpy's search index (replaced by /search.json)",
+    "/assets/js/data/swconf.js": "Chirpy's service-worker config (/sw.min.js is now a kill switch)"
+  },
+  "anchors": {
+    "/posts/gpt_oss_scratch_inference_hf/": {
+      "_why": "kramdown turned '---' into an em dash before slugging; scratch headings marked NOT PART OF POST",
+      "ids": ["rendering-start--not-part-of-post---just-rendering", "rendering-end--not-part-of-post---just-rendering"]
+    }
+  }
+}

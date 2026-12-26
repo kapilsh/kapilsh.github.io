@@ -1,0 +1,20 @@
+---
+import { getCollection } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import { ICONS } from '../../chrome/icons.mjs';
+const items = (await getCollection('artifacts')).sort((a, b) => a.data.title.localeCompare(b.data.title));
+---
+<Base title="AI Artifacts" description="Interactive notes and references from explorations in AI systems, GPU programming and distributed training." crumbs={[{ label: 'AI Artifacts' }]}>
+  <h1 class="page-h">AI Artifacts</h1>
+  <p class="page-lede">Interactive notes and references from explorations in AI systems, GPU programming and distributed training.</p>
+  <div class="artifact-grid">
+    {items.map((a) => (
+      <a class="artifact-card" href={`/claude-artifacts/${a.id}/`}>
+        <span class="artifact-kind">{a.data.kind}</span>
+        <h2>{a.data.title}<Fragment set:html={ICONS.external} /></h2>
+        <p>{a.data.description}</p>
+        <div class="tag-cloud">{a.data.tags.map((t) => <span class="ks-tag static">{t}</span>)}</div>
+      </a>
+    ))}
+  </div>
+</Base>

@@ -24,3 +24,6 @@ package-lock.json
 # Misc
 _sass/dist
 assets/js/dist
+
+# The Astro site needs its lockfile for reproducible CI builds
+!site/package-lock.json

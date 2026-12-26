@@ -1,0 +1,14 @@
+{
+  "title": "NCCL Point-to-Point Deep Dive",
+  "kind": "Reference · GPU Networking",
+  "description": "How NCCL matches, plans, and moves ncclSend and ncclRecv. It shows the round schedule, the channels, and the protocol for each size, and the P2P, SHM, and network paths. It explains the traps: deadlocks, count mismatches, and connection memory. Also one-sided put and signal, pipeline and expert parallel, and PyTorch. With measured data, a plan explorer, and 16 puzzles.",
+  "tags": [
+    "NCCL",
+    "Send/Recv",
+    "Point-to-Point",
+    "Deadlocks",
+    "MoE"
+  ],
+  "date": "2026-12-22T06:26:52-05:00",
+  "updated": "2026-12-22T06:26:52-05:00"
+}

@@ -1,0 +1,10 @@
+---
+import { ICONS } from '../chrome/icons.mjs';
+interface Link { href: string; title: string }
+interface Props { prev?: Link; next?: Link; prevLabel?: string; nextLabel?: string }
+const { prev, next, prevLabel = 'Older', nextLabel = 'Newer' } = Astro.props;
+---
+<nav class="post-nav" aria-label="More">
+  {prev ? <a class="post-nav-btn" href={prev.href}><span class="lbl"><Fragment set:html={ICONS.left} />{prevLabel}</span><span class="ttl">{prev.title}</span></a> : <span class="post-nav-btn disabled"><span class="lbl">{prevLabel}</span><span class="ttl">—</span></span>}
+  {next ? <a class="post-nav-btn next" href={next.href}><span class="lbl">{nextLabel}<Fragment set:html={ICONS.right} /></span><span class="ttl">{next.title}</span></a> : <span class="post-nav-btn next disabled"><span class="lbl">{nextLabel}</span><span class="ttl">—</span></span>}
+</nav>

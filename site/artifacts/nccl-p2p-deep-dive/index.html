@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NCCL Point-to-Point Deep Dive</title>
+<meta name="claude:search" content="A technical article about NCCL send and receive. It explains matching, deadlocks, groups, the round schedule, channels, protocols, the P2P, SHM, and network paths, connection memory, one-sided put and signal, and patterns in AI systems. It has measured data, a plan explorer, and puzzles. Other names: ncclSend, ncclRecv, ncclPutSignal, p2p, point-to-point, pipeline parallel, MoE, AlltoAllV.">
+<meta name="description" content="How NCCL matches, plans, and moves a send and a receive, and the traps: deadlocks, count mismatches, connection memory, and settings. With measured data and puzzles.">
+<style>:root {
+  /* ai-systems-notes design system */
+  --bg: #f6f4ee; --paper: #fffdf8; --ink: #1d1f23; --ink2: #4a4e57; --mute: #7b808a;
+  --line: #d9d4c7; --line2: #e9e5da; --accent: #c2410c; --accent-soft: #fbe6da;
+  --cool: #0e7490; --cool-soft: #d8eef2; --ok: #3f7d20; --ok-soft: #e3f0d8;
+  --code-bg: #f0ece2; --shadow: 0 1px 0 rgba(0,0,0,.04), 0 6px 24px -12px rgba(0,0,0,.18);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --host: #9A5A06; --host-soft: #FAEEDB;
+  --dist: #0D7066; --dist-soft: #DCF0EC;
+  --warn: #A23B1A;
+  --surface: var(--paper); --sunk: var(--bg); --muted: var(--mute);
+  --line-strong: var(--line); --body: var(--sans); --display: var(--sans);
+}
+[data-theme="dark"] {
+  --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+  --line: #33373e; --line2: #262a30; --accent: #ff8a4c; --accent-soft: #3a2418;
+  --cool: #4cc3d9; --cool-soft: #14323a; --ok: #8fcf6a; --ok-soft: #1c2a14; --code-bg: #20242a;
+  --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  --host: #E7A64A; --host-soft: #2E2310; --dist: #52CDBD; --dist-soft: #0E2A27; --warn: #F08A68;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+  --line: #33373e; --line2: #262a30; --accent: #ff8a4c; --accent-soft: #3a2418;
+  --cool: #4cc3d9; --cool-soft: #14323a; --ok: #8fcf6a; --ok-soft: #1c2a14; --code-bg: #20242a;
+  --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  --host: #E7A64A; --host-soft: #2E2310; --dist: #52CDBD; --dist-soft: #0E2A27; --warn: #F08A68;
+  color-scheme: dark;
+  }
+}
+html{scroll-padding-top:56px}
+/* ── site nav ──────────────────────────────────────────────────────────── */
+.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line2);margin:0 calc(-1 * max(16px, env(safe-area-inset-left, 0px)))}
+.top .in{max-width:1240px;margin:0 auto;padding:8px 20px;display:flex;align-items:center;gap:12px;font-size:.875rem;font-family:var(--sans)}
+.top a{text-decoration:none;color:var(--mute);transition:color .15s}
+.top a:hover{color:var(--accent)}
+.top .sp{flex:1}
+.top .page-title{color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .sep-dot{color:var(--line)}
+.top .btn{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;padding:5px 11px;font-size:.84rem;cursor:pointer;font-family:var(--sans);white-space:nowrap}
+.top .btn:hover{border-color:var(--accent)}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--body); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.shell { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 1fr; gap: 48px; padding-block: 40px 96px; }
+@media (min-width: 1100px) { .shell { grid-template-columns: 210px minmax(0, 1fr); } }
+
+nav.index { display: none; }
+@media (min-width: 1100px) {
+  nav.index { display: block; position: sticky; top: 72px; align-self: start; font-size: 13.5px; }
+  nav.index ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: s; }
+  nav.index li { counter-increment: s; }
+  nav.index a { display: grid; grid-template-columns: 26px 1fr; padding: 5px 8px; border-radius: 4px; color: var(--muted); text-decoration: none; }
+  nav.index a::before { content: counter(s, decimal-leading-zero); font-family: var(--mono); font-size: 11.5px; padding-top: 1px; }
+  nav.index a:hover, nav.index a:focus-visible { color: var(--ink); background: var(--paper); }
+  nav.index .nav-head { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px 8px; }
+}
+
+main { min-width: 0; }
+/* Text has the same width as the figures and tables. Wide lines get larger type. */
+@media (min-width: 900px) { .prose, ul.plain, ol.plain { font-size: 17px; line-height: 1.65; } }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.75rem; font-weight: 600; }
+h3 { font-size: 1.15rem; font-weight: 600; margin-top: 10px; }
+p { margin: 0; }
+section { display: grid; gap: 18px; padding-top: 64px; scroll-margin-top: 56px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+.eyebrow b { color: var(--accent); font-weight: 600; }
+.lede { font-size: 1.12rem; color: var(--ink); }
+a { color: var(--accent); text-underline-offset: 3px; }
+code, .mono { font-family: var(--mono); font-size: .88em; }
+:not(pre) > code { background: var(--code-bg); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+ul.plain, ol.plain { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+
+header.hero { display: grid; gap: 16px; }
+.meta-row { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13.5px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+.sw.dev { background: var(--accent-soft); border-color: var(--accent); }
+.sw.host { background: var(--host-soft); border-color: var(--host); }
+.sw.dist { background: var(--dist-soft); border-color: var(--dist); }
+.sw.cpu { background: var(--surface); border-color: var(--line-strong); }
+
+/* figures */
+figure.fig { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px 18px 14px; display: grid; gap: 12px; color: var(--ink); }
+.fig .scroll { overflow-x: auto; }
+.fig svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.fig figcaption { font-size: 13.5px; color: var(--muted); }
+.fig figcaption b { color: var(--ink); font-weight: 600; }
+svg text { font-family: var(--mono); fill: var(--ink); font-size: 12px; white-space: pre; }
+svg .ts { font-size: 10.5px; fill: var(--muted); }
+svg .tb { font-weight: 600; font-size: 12.5px; }
+svg .ti { font-size: 11px; }
+svg .lane { font-size: 10.5px; letter-spacing: .08em; fill: var(--muted); }
+.bx { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.2; }
+.bx2 { fill: var(--sunk); stroke: var(--line-strong); stroke-width: 1.2; }
+.acc { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+.hst { fill: var(--host-soft); stroke: var(--host); stroke-width: 1.5; }
+.dst { fill: var(--dist-soft); stroke: var(--dist); stroke-width: 1.5; }
+.cl { fill: var(--cool-soft); stroke: var(--cool); stroke-width: 1.5; }
+.e { stroke: var(--ink); stroke-width: 1.3; fill: none; }
+.e.a { stroke: var(--accent); stroke-width: 1.8; }
+.e.h { stroke: var(--host); stroke-width: 1.6; }
+.e.d { stroke: var(--dist); stroke-width: 1.6; }
+.e.c { stroke: var(--cool); stroke-width: 1.6; }
+.e.dash { stroke-dasharray: 4 4; stroke: var(--mute); }
+.e.w { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.life { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 3 4; }
+.rule { stroke: var(--line); stroke-width: 1; }
+.mk { fill: var(--ink); } .mk-a { fill: var(--accent); } .mk-h { fill: var(--host); } .mk-d { fill: var(--dist); } .mk-c { fill: var(--cool); } .mk-m { fill: var(--mute); }
+.ta { fill: var(--accent) !important; } .th { fill: var(--host) !important; } .td { fill: var(--dist) !important; } .tw { fill: var(--warn) !important; } .tc { fill: var(--cool) !important; }
+
+/* tables */
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500; background: var(--sunk); white-space: nowrap; }
+td code { white-space: nowrap; }
+td.wrap code { white-space: normal; }
+
+/* notes */
+.notes { display: grid; gap: 10px; }
+.note { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; font-size: 14.5px; }
+.note .tag { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; padding-top: 3px; color: var(--muted); }
+.note.caution { border-left: 3px solid var(--warn); }
+.note.caution .tag { color: var(--warn); }
+.note.info { border-left: 3px solid var(--accent); }
+.note.info .tag { color: var(--accent); }
+@media (max-width: 520px) { .note { grid-template-columns: 1fr; gap: 4px; } }
+
+/* code */
+.code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.code .bar { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.code pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.55; color: var(--ink); }
+.code .c { color: var(--muted); }
+.code .k { color: var(--accent); }
+.code .s { color: var(--cool); }
+.code .bar { flex-wrap: wrap; align-items: center; }
+.code .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.code .tab, .code .copy { font: inherit; font-size: 11.5px; line-height: 1.5; background: none; border: 1px solid transparent; border-radius: 5px; padding: 1px 8px; color: var(--muted); cursor: pointer; }
+.code .tab:hover, .code .copy:hover { color: var(--ink); }
+.code .tab[aria-selected="true"] { color: var(--accent); border-color: var(--line); background: var(--surface); }
+.code .copy { border-color: var(--line); margin-left: 6px; }
+.code .lang { padding: 1px 2px; }
+.code pre[hidden] { display: none; }
+.meas td:nth-child(2), .meas td:nth-child(3) { font-family: var(--mono); white-space: nowrap; }
+
+/* procedure steps */
+.steps { counter-reset: st; list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.steps li { counter-increment: st; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 15px; }
+.steps li::before { content: counter(st); font-family: var(--mono); font-size: 12px; color: var(--accent); font-weight: 600; text-align: right; }
+.steps li .src { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-left: 6px; }
+
+/* lifecycle stepper */
+.stepper { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 14px; }
+.stepper .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { font: 500 13px var(--mono); padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
+.chip:hover { border-color: var(--ink2); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chip:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stepper .lbl { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.flags { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.flag { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; display: grid; gap: 2px; transition: background .15s, border-color .15s; }
+.flag .v { font-size: 13.5px; font-weight: 600; color: var(--mute); }
+.flag.on { background: var(--accent-soft); border-color: var(--accent); }
+.flag.on .v { color: var(--accent); }
+.flag.chg { box-shadow: 0 0 0 2px var(--accent); }
+.stepper .desc { font-size: 14.5px; display: grid; gap: 6px; }
+.stepper .desc .api { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.stepper .ctl { display: flex; gap: 8px; }
+.stepper .ctl button { font: 500 13px var(--sans); padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
+.stepper .ctl button:disabled { opacity: .45; cursor: default; }
+
+footer.foot { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 18px; }
+
+/* deep-dive additions */
+.mk-w { fill: var(--warn); }
+.e.dashx { stroke-dasharray: 4 3; }
+input[type=range] { accent-color: var(--accent); width: min(320px, 100%); }
+.ts-note { font-size: 12.5px; color: var(--muted); }
+.out3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.out3 .o { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: grid; gap: 2px; }
+.out3 .o .k { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.out3 .o .v { font-family: var(--mono); font-size: 20px; font-weight: 600; }
+.out3 .o .r { font-size: 12.5px; color: var(--ink2); }
+.out3 .o.hst { background: var(--host-soft); border-color: var(--host); }
+.out3 .o.dst { background: var(--dist-soft); border-color: var(--dist); }
+.out3 .o.acc { background: var(--accent-soft); border-color: var(--accent); }
+.simout { border: 1px solid var(--line); border-left-width: 3px; border-radius: 6px; padding: 10px 14px; display: grid; gap: 4px; font-size: 14.5px; }
+.simout b { font-family: var(--mono); font-size: 13px; }
+.simout .api { font-family: var(--mono); font-size: 12.5px; color: var(--ink2); }
+.simout.ok { border-left-color: var(--ok); } .simout.ok b { color: var(--ok); }
+.simout.bad { border-left-color: var(--warn); } .simout.bad b { color: var(--warn); }
+.simout.warn { border-left-color: var(--host); } .simout.warn b { color: var(--host); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+ul.refs { gap: 8px; font-size: 14.5px; }
+ul.refs b { font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 600; }
+
+/* RDMA page additions */
+:root { --s1: #c2410c; --s2: #0284c7; --s3: #7c3aed; --s4: #4d7c0f; }
+[data-theme="dark"] { --s1: #ea6a2c; --s2: #2396ad; --s3: #a07af0; --s4: #7fa832; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --s1: #ea6a2c; --s2: #2396ad; --s3: #a07af0; --s4: #7fa832; } }
+.sw.net { background: var(--cool-soft); border-color: var(--cool); }
+.scroll { overflow-x: auto; }
+.fig-in svg { display: block; width: 100%; min-width: 700px; height: auto; }
+a.cite { font-family: var(--mono); font-size: 11px; text-decoration: none; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+a.cite:hover { color: var(--accent); border-color: var(--accent); }
+.code pre { white-space: pre; }
+.steps li { display: block; position: relative; padding-left: 40px; }
+.steps li::before { position: absolute; left: 0; top: 3px; width: 30px; }
+.steps, ul.plain { font-size: 16px; }
+nav.index { max-height: calc(100vh - 90px); overflow-y: auto; }
+nav.index a.on { color: var(--ink); background: var(--paper); }
+td:first-child { min-width: 120px; }
+#gt td:last-child { font-size: 13px; white-space: nowrap; }
+#gq { font: 15px var(--sans); padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); width: min(420px, 100%); }
+#gn { align-self: center; color: var(--muted); }
+.stepper .row .chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.stepper .row .lbl { min-width: 170px; }
+/* flow */
+.dim { opacity: .38; } .hot rect { stroke-width: 3; }
+#flowSvg g, #simSvg g { transition: opacity .15s; }
+.desc .cost { font-family: var(--mono); font-size: 12.5px; color: var(--ink2); }
+#cOut { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
+#eSvg .ti { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; }
+/* charts */
+.viz { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 10px; position: relative; min-width: 0; }
+.viz .vt { font-weight: 600; } .viz .vs { font-size: 13.5px; color: var(--muted); }
+.viz .lg { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--ink2); }
+.viz .lg i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 7px; }
+.viz .lg i.ref { border-top: 2px dashed var(--ink2); }
+.viz svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.viz svg text { font-family: var(--sans); font-size: 12px; fill: var(--ink2); }
+.viz svg .dl { font-weight: 600; fill: var(--ink); }
+.viz .tip { position: absolute; pointer-events: none; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); padding: 8px 10px; font-size: 12.5px; min-width: 190px; z-index: 5; display: none; }
+.viz .tip div { display: flex; justify-content: space-between; gap: 14px; } .viz .tip b { font-family: var(--mono); font-weight: 600; }
+.viz .tip i { display: inline-block; width: 10px; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+.viz summary { cursor: pointer; font-size: 13px; color: var(--muted); } .viz details .tbl { margin-top: 8px; }
+/* quiz */
+.qbar { position: sticky; top: 48px; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.qbar progress { flex: 1; min-width: 100px; accent-color: var(--accent); height: 8px; }
+.qg { margin-top: 18px; }
+.q { background: var(--paper); border: 1px solid var(--line); border-left-width: 3px; border-radius: 8px; padding: 16px 18px; display: grid; gap: 12px; scroll-margin-top: 120px; min-width: 0; }
+.q.ok { border-left-color: var(--ok); } .q.no { border-left-color: var(--warn); }
+.qh { display: grid; grid-template-columns: 30px minmax(0,1fr); gap: 8px; }
+.qn { font: 600 13px var(--mono); color: var(--accent); padding-top: 3px; }
+.opts { display: grid; gap: 6px; }
+.opt { display: grid; grid-template-columns: 22px minmax(0,1fr); gap: 8px; text-align: left; font: 15px/1.45 var(--sans); padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.opt b { font: 600 12.5px/1.75 var(--mono); color: var(--muted); }
+.opt:hover:not(:disabled) { border-color: var(--ink2); } .opt:disabled { cursor: default; opacity: 1; color: var(--ink); }
+.opt.right { border-color: var(--ok); background: var(--ok-soft); } .opt.wrong { border-color: var(--warn); }
+.opt.right b::after { content: " ✓"; color: var(--ok); } .opt.wrong b::after { content: " ✗"; color: var(--warn); }
+.opt:focus-visible, .numf input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.numf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.numf input { font: 15px var(--mono); width: 130px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.ans { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 6px; font-size: 15px; } .ans[hidden] { display: none; }
+.q.ok .verdict { color: var(--ok); } .q.no .verdict { color: var(--warn); }
+@media (max-width: 600px) { .qbar { position: static; } .stepper .row .lbl { min-width: 100%; } }
+@media print { .qbar, .top, nav.index { display: none; } }
+
+/* NCCL page additions */
+.pkey { display: flex; flex-wrap: wrap; gap: 8px 28px; border-top: 1px solid var(--line2); padding-top: 12px; font-size: 14px; line-height: 1.45; color: var(--ink2); } .pkey div { display: flex; gap: 9px; align-items: center; } .pkey b { color: var(--ink); } .fig .pkey svg { flex: none; min-width: 0; margin: 0; }
+#collFig svg, #mathFig svg { min-width: 0; } .pill { fill: var(--paper); stroke: var(--line); stroke-width: 1.2; } .pill.on { fill: var(--accent-soft); stroke: var(--accent); } #collK { display: flex; flex-wrap: wrap; gap: 12px 36px; border-top: 1px solid var(--line2); padding-top: 12px; } #collK b { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 4px; } svg .cv { font-weight: 600; } svg .ex { font-weight: 600; } svg .cb { font-weight: 600; fill: var(--paper); }
+.ahead { display: flex; gap: 10px 14px; align-items: flex-start; }
+.acap { flex: 1; min-width: 0; min-height: 3.1em; font-size: 15px; line-height: 1.5; }
+.acap b { font: 600 12.5px var(--mono); color: var(--accent); margin-right: 8px; }
+.fig .acap b { font: inherit; font-weight: 600; color: var(--ink); margin: 0; }
+.abar { display: flex; gap: 4px; padding-top: 13px; }
+.abar i { width: 20px; height: 4px; border-radius: 2px; background: var(--line); }
+.abar i.done { background: var(--mute); } .abar i.now { background: var(--accent); }
+.pbtn { flex: none; min-width: 92px; white-space: nowrap; }
+.an svg .tb { font-size: 12.5px; } .an svg .bh { font-size: 10.5px; fill: var(--muted); }
+.an.nar svg, #p2pFig svg, .fig.nf svg { min-width: 0; max-width: 610px; margin: 0 auto; display: block; }
+.gpu { fill: var(--paper); stroke: var(--ink2); stroke-width: 1.3; }
+.frame { fill: var(--sunk); stroke: var(--line); stroke-width: 1.2; }
+.cell { fill: var(--paper); stroke: var(--line); stroke-width: 1.2; }
+.full { fill: color-mix(in srgb, var(--s2) 45%, var(--paper)); } .part { fill: color-mix(in srgb, var(--s1) 38%, var(--paper)); }
+svg .cn { font-size: 10.5px; fill: var(--ink); } svg .cn.off { fill: var(--mute); opacity: .7; }
+.lk { stroke: var(--mute); stroke-width: 1.2; fill: none; opacity: .65; } .lk.on { stroke: var(--cool); stroke-width: 1.8; opacity: 1; }
+.tok .cell { stroke: var(--ink); stroke-width: 1.4; }
+.fresh { fill: none; stroke: var(--ink); stroke-width: 1.8; }
+.pd { fill: var(--s1); } .pf { fill: var(--s2); } .pb { fill: color-mix(in srgb, var(--s1) 25%, var(--paper)); stroke: var(--s1); stroke-dasharray: 3 2; }
+#cmp { grid-template-columns: minmax(0, 1fr); } #cmp > * { min-width: 0; } #cmpB td { white-space: nowrap; }
+.cmpl { font-size: 14px; font-weight: 600; } #cmpT { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); white-space: pre; overflow: auto; resize: vertical; } .cmpw { max-height: 420px; overflow: auto; } #cmpM { margin: 0; }
+.mx { gap: 12px; } .mctl { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; } .mctl .pbtn { margin-left: auto; }
+.mctl select { font: 14px var(--sans); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); margin-left: 6px; max-width: 100%; }
+.chips { display: inline-flex; flex-wrap: wrap; gap: 6px; } .chip:disabled { opacity: .45; cursor: not-allowed; }
+.mx svg { min-width: 640px; } #mxS { cursor: crosshair; } .grid { stroke: var(--line2); stroke-width: 1; } .cross { stroke: var(--ink2); stroke-width: 1.2; stroke-dasharray: 3 3; }
+#mxD { stroke: var(--paper); stroke-width: 2; }
+#mxL { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; color: var(--ink2); } #mxL span { display: inline-flex; align-items: center; gap: 6px; } #mxL svg { min-width: 0; width: 30px; height: 10px; flex: none; }
+.msz { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 15px; } .msz #mxV { font-family: var(--mono); min-width: 72px; } #mxW { color: var(--ink2); } #mxW b { font-family: var(--mono); font-size: 14px; color: var(--ink); }
+#mxR { display: grid; gap: 5px; align-content: start; }
+.mr { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr) 78px; gap: 10px; align-items: center; font: 13px var(--mono); color: var(--ink2); } .mr.win { color: var(--ink); font-weight: 600; }
+.mb { background: var(--sunk); border-radius: 3px; height: 14px; } .mb i { display: block; height: 14px; border-radius: 0 4px 4px 0; opacity: .55; min-width: 2px; } .win .mb i { opacity: 1; } .mv { text-align: right; } .mn { overflow-wrap: anywhere; }
+td.wrap { min-width: 130px; } td.wrap code { overflow-wrap: normal; }
+@media (max-width: 600px) { .ahead { flex-wrap: wrap; } .acap { flex-basis: 100%; min-height: 4.6em; } .abar { flex: 1; } .mr { grid-template-columns: minmax(0, 112px) minmax(0, 1fr) 70px; font-size: 12px; } .fig { padding: 14px 12px; } }
+
+/* network engine page additions */
+.pc { fill: var(--s4); } .gone { fill: var(--sunk); stroke: var(--line2); stroke-width: 1; stroke-dasharray: 3 3; } .cpb { fill: var(--cool-soft); stroke: var(--cool); }
+.part2 { fill: color-mix(in srgb, var(--s1) 34%, var(--paper)); stroke: var(--line); } .full2 { fill: color-mix(in srgb, var(--s2) 40%, var(--paper)); stroke: var(--line); }
+svg .cv { font-size: 15px; font-weight: 600; } svg .lnn { font-size: 11.5px; font-weight: 600; fill: var(--paper); } .fig .pkey svg { width: 20px; height: 20px; } .fig .pkey svg[width="30"] { width: 30px; } svg .ts2 { font-size: 10.5px; fill: var(--ink); font-weight: 600; }
+.hb { display: flex; gap: 1px; } .hb i { border-radius: 2px; opacity: 1; } #hBars { display: grid; gap: 6px; } #hBars .mr { color: var(--ink); }
+.fig .scroll { position: relative; } #engB, #laneB, #gin1B { margin-bottom: 2px; }
+.steps { font-size: 16px; }
+
+/* p2p page additions */
+svg .bd { fill: color-mix(in srgb, var(--warn) 22%, var(--paper)); stroke: var(--warn); stroke-width: 1.5; }
+svg .gd { fill: color-mix(in srgb, var(--ok) 20%, var(--paper)); stroke: var(--ok); stroke-width: 1.5; }
+svg .w1 { fill: color-mix(in srgb, var(--s1) 36%, var(--paper)); stroke: var(--line-strong); stroke-width: 1; }
+svg .w2 { fill: color-mix(in srgb, var(--s2) 36%, var(--paper)); stroke: var(--line-strong); stroke-width: 1; }
+svg .w3 { fill: color-mix(in srgb, var(--s3) 36%, var(--paper)); stroke: var(--line-strong); stroke-width: 1; }
+svg .w4 { fill: color-mix(in srgb, var(--s4) 36%, var(--paper)); stroke: var(--line-strong); stroke-width: 1; }
+svg .cn2 { font-size: 22px; font-weight: 600; }
+svg .wt { fill: var(--warn); font-weight: 600; }
+.fig.wide svg { min-width: 720px; } #planX input[type=range], #schX input[type=range], #memX input[type=range] { flex: 1 1 220px; } #pSv, #sRv, #mPv { min-width: 96px; }
+.refs code { overflow-wrap: anywhere; }
+</style></head><body>
+<div class="top"><div class="in">
+  <a href="../">← claude·artifacts</a>
+  <span class="sep-dot">·</span>
+  <span class="page-title">NCCL Point-to-Point Deep Dive</span>
+  <span class="sp"></span>
+  <button class="btn" id="themeBtn" title="Toggle light/dark">◐ Theme</button>
+</div></div>
+<script>(function(){
+  function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+  var root=document.documentElement,saved=store('osf:theme');
+  if(saved)root.setAttribute('data-theme',saved);
+  document.addEventListener('DOMContentLoaded',function(){
+    var btn=document.getElementById('themeBtn');
+    if(!btn)return;
+    btn.onclick=function(){
+      var dark=root.getAttribute('data-theme')==='dark'||(!root.getAttribute('data-theme')&&matchMedia('(prefers-color-scheme:dark)').matches);
+      var t=dark?'light':'dark';root.setAttribute('data-theme',t);store('osf:theme',t);
+    };
+  });
+})();</script>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker>
+<marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-a"/></marker>
+<marker id="arh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-h"/></marker>
+<marker id="ard" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-d"/></marker>
+<marker id="arc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-c"/></marker>
+<marker id="arm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-m"/></marker>
+<marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-w"/></marker>
+</defs></svg>
+<div class="shell">
+<nav class="index" aria-label="Sections"><div class="nav-head">Contents</div><ol><li><a href="#why">What a send promises</a></li><li><a href="#life">Life of a send</a></li><li><a href="#match">Matching</a></li><li><a href="#deadlock">Deadlocks</a></li><li><a href="#count">Count mismatch</a></li><li><a href="#group">Groups</a></li><li><a href="#sched">Rounds and channels</a></li><li><a href="#proto">Protocol and chunks</a></li><li><a href="#kernel">Inside the kernel</a></li><li><a href="#nvl">P2P transport</a></li><li><a href="#shm">Host memory (SHM)</a></li><li><a href="#net">The network</a></li><li><a href="#conn">Connections and memory</a></li><li><a href="#rma">Put and signal</a></li><li><a href="#ai">AI patterns</a></li><li><a href="#torch">PyTorch</a></li><li><a href="#env">Environment variables</a></li><li><a href="#gotchas">Sixteen gotchas</a></li><li><a href="#debug">Find a hang</a></li><li><a href="#glossary">Glossary</a></li><li><a href="#puzzle">Puzzles</a></li><li><a href="#sources">Sources and method</a></li></ol></nav>
+<main>
+<header class="hero">
+  <div class="eyebrow"><b>Reference</b> · GPU networking · Point-to-point</div>
+  <h1>NCCL Point-to-Point Deep Dive</h1>
+  <p class="lede">A pipeline stage sends activations to the next stage. An MoE layer sends tokens to experts on other GPUs. Both use <code>ncclSend</code> and <code>ncclRecv</code>. This document explains how NCCL matches, plans, and moves one send and one receive, and where it can hang or give wrong data. It continues the <a href="../nccl-algorithms-deep-dive/#p2p">point-to-point section</a> of the NCCL Algorithms Deep Dive.</p>
+  <div class="meta-row"><span>Checked against source: NCCL 2.32.7</span><span>Measured with ranks on one RTX 4090</span><span>Reading time: approximately 40 minutes</span></div>
+</header>
+
+<section id="why">
+<div class="eyebrow"><b>01</b> · Overview</div>
+<h2>What a send and a receive promise</h2>
+<div class="prose"><p>A point-to-point transfer needs two calls. Rank A calls <code>ncclSend</code> with a peer, a count, and a data type. Rank B calls <code>ncclRecv</code> with rank A as the peer, the same count, and the same type. NCCL has no tags and no wildcards.</p></div>
+<div class="tbl"><table><thead><tr><th>Question</th><th>Answer</th><th>Where</th></tr></thead><tbody>
+<tr><td class="wrap">Does the k-th send from A to B go to the k-th receive on B from A?</td><td class="wrap"><b>Yes.</b> Each direction between two ranks is one queue in program order.</td><td><a href="#match">Matching</a></td></tr>
+<tr><td class="wrap">Can I select a message by tag, or receive from any source?</td><td class="wrap"><b>No.</b> The API has no tag, no wildcard, and no probe.</td><td><a href="#match">Matching</a></td></tr>
+<tr><td class="wrap">Does NCCL check that the count and the type agree?</td><td class="wrap"><b>No.</b> A mismatch can give wrong data without an error, or a hang.</td><td><a href="#count">Count mismatch</a></td></tr>
+<tr><td class="wrap">Does <code>ncclSend</code> return when the data has arrived?</td><td class="wrap"><b>No.</b> It puts work on a CUDA stream. The stream tells you when the work is complete.</td><td><a href="#life">Life of a send</a></td></tr>
+<tr><td class="wrap">Can a send complete before the peer starts its receive?</td><td class="wrap"><b>Sometimes.</b> Only if the connection exists and the data fits in the staging buffers. Do not rely on it.</td><td><a href="#deadlock">Deadlocks</a></td></tr>
+<tr><td class="wrap">Do calls in one group block each other?</td><td class="wrap"><b>No.</b> They progress at the same time. Calls to the same peer stay in order.</td><td><a href="#group">Groups</a></td></tr>
+<tr><td class="wrap">Are the received bytes equal to the sent bytes?</td><td class="wrap"><b>Yes.</b> A send copies bytes and does no arithmetic.</td><td><a href="../nccl-numerics-deep-dive/#why">Numerics</a></td></tr>
+</tbody></table></div>
+<div class="prose"><p>Compare this with MPI. MPI matches by source, tag, and communicator, and it has <code>MPI_ANY_SOURCE</code>. NCCL matches only by peer and by order. Thus both ranks must know the full sequence of messages before they make the calls.</p></div>
+<div class="notes">
+<div class="note info"><span class="tag">Short</span><span><b>A send is blocking for the GPU, not for the CPU.</b> The CPU returns at once. The kernel on the GPU waits until the peer kernel receives the data.</span></div>
+<div class="note info"><span class="tag">Short</span><span><b>Put both directions in one group.</b> This one rule prevents most hangs that this document describes.</span></div>
+</div>
+<div class="prose"><p>AlltoAll, Scatter, and Gather use the same engine. NCCL changes each of them into sends and receives in one group. Thus most of this document also applies to them.</p></div>
+</section>
+
+<section id="life">
+<div class="eyebrow"><b>02</b> · Lifecycle</div>
+<h2>The life of one send</h2>
+<div class="prose"><p>Rank 0 sends 1 MiB to rank 1. The figure shows the steps on both ranks. The CPU does the first four steps, and the GPU does the last two.</p></div>
+<figure class="fig an" id="lifeF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 300" role="img" aria-label="Animation. A send on rank 0 and a receive on rank 1 go through six steps: queue, group end, connect, plan, kernel, and stream done."></svg></div>
+<figcaption>The connect step occurs only at the first transfer between two ranks. Later calls skip it.</figcaption></figure>
+<ol class="steps">
+<li><b>Queue.</b> <code>ncclSend</code> makes a task and adds it to the send queue for peer 1. A call outside a group is a group with one call.</li>
+<li><b>Group end.</b> <code>ncclGroupEnd</code> starts the work for all queued tasks. Before this step, nothing goes to the stream.</li>
+<li><b>Connect.</b> At the first transfer to a peer, NCCL makes the connections. Both ranks exchange addresses, allocate buffers, and map the memory of the peer.</li>
+<li><b>Plan.</b> The planner pairs sends and receives by round. It selects the channels, the protocol, and the chunk size for each pair.</li>
+<li><b>Kernel.</b> One CUDA kernel starts, with one block (CTA) for each channel. Its warps copy the data in chunks through a staging buffer.</li>
+<li><b>Done.</b> The kernel ends when all chunks have moved. Later work on the stream can then start.</li>
+</ol>
+<div class="prose"><p>Steps 3 and 4 explain most of the surprises. The connect step needs the peer, so a missing call can block the CPU. The plan step uses the size of the message, so the size changes the channels and the protocol.</p></div>
+</section>
+
+<section id="match">
+<div class="eyebrow"><b>03</b> · Rules</div>
+<h2>Matching: how a send finds its receive</h2>
+<div class="prose"><p>Each rank keeps two queues for each peer: one for sends to the peer and one for receives from the peer. A new call goes to the end of its queue. The queues never change their order.</p></div>
+<div class="prose"><p>At the group end, the planner goes through the <a href="#sched">rounds</a>. In round <i>r</i>, rank <i>i</i> sends to one peer and receives from one peer. The planner takes the first task of each of these two queues and puts them in one work item.</p></div>
+<figure class="fig an" id="matchF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 330" role="img" aria-label="Animation. Rank 0 has two sends to rank 1 and one send to rank 2. The planner takes the first task of each queue in each round. The second send to rank 1 goes to a second epoch."></svg></div>
+<figcaption>One pass over all rounds is an epoch. Each epoch takes at most one task from each queue.</figcaption></figure>
+<div class="prose"><p>Two calls to the same peer thus run in different epochs, in program order. Calls to different peers can run in the same epoch, on different channels. This gives the two rules from the user guide:</p></div>
+<ul class="plain">
+<li><b>Same peer:</b> the transfers occur in order. The second send to rank 1 matches the second receive from rank 0.</li>
+<li><b>Different peers:</b> the transfers progress at the same time. Their order of completion is not defined.</li>
+</ul>
+<div class="prose"><p>The match uses only the position in the queue. NCCL does not compare the sizes. If one rank skips a call, all later calls to that peer move by one position.</p></div>
+<div class="note caution"><span class="tag">Measured</span><span><b>A skipped receive of 0 bytes shifts all later messages.</b> Rank 0 sent 0 bytes and then 1 MiB. Rank 1 posted only the 1 MiB receive. It matched the empty send, and 522,240 of 1,048,576 bytes were wrong. NCCL reported no error.</span></div>
+<h3>Send to yourself</h3>
+<div class="prose"><p>A rank can send to itself. The send and the receive must be in the same group. The kernel then does a local copy without a connection. If the receive is missing, the call fails with <code>ncclInvalidUsage</code> and the text "Trying to send to self without a matching recv". We measured this message.</p></div>
+</section>
+
+<section id="deadlock">
+<div class="eyebrow"><b>04</b> · Trap</div>
+<h2>Deadlocks: two sends that wait for each other</h2>
+<div class="prose"><p>Two ranks exchange data. Each rank calls <code>ncclSend</code> and then <code>ncclRecv</code>, without a group. Both send kernels start first. Each one waits for a receive kernel that is in the stream behind the send of the peer.</p></div>
+<figure class="fig an" id="dlF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 330" role="img" aria-label="Animation. Two ranks send first. A 6 MiB message fits in the staging buffers of the peer, and both sends complete. A 12 MiB message does not fit, and both ranks stop."></svg></div>
+<figcaption>The staging buffer of each channel holds 8 chunks. In our test, a chunk is 512 KiB and there are 2 channels, so a send can put 8 MiB into the peer without a receive.</figcaption></figure>
+<div class="prose"><p>A send kernel can finish when all its data is in the staging buffer of the peer. It does not wait for the receive kernel to read the data. Thus a small exchange in the wrong order can work, and a large one stops. We measured where this limit is.</p></div>
+<div class="tbl"><table><thead><tr><th>Case, 2 ranks, no group</th><th>P2P transport</th><th>Network (sockets)</th></tr></thead><tbody>
+<tr><td class="wrap">Both send first, first transfer between the two ranks</td><td class="wrap"><b>Hang at all sizes</b>, from 1 KiB to 64 MiB</td><td class="wrap"><b>Error</b> at the first send: "connecting to address with family 1"</td></tr>
+<tr><td class="wrap">Both send first, the connection exists</td><td class="wrap">Completes to 8 MiB. Hangs at 8 MiB + 4 KiB.</td><td class="wrap">Completes to 6 MiB. Hangs at 7 MiB.</td></tr>
+<tr><td class="wrap">The same, with <code>NCCL_BUFFSIZE=1048576</code></td><td class="wrap">Completes to 2 MiB. Hangs at 2 MiB + 4 KiB.</td><td>Not measured</td></tr>
+<tr><td class="wrap">The same, with <code>NCCL_MAX_P2P_NCHANNELS=1</code></td><td class="wrap">Completes to 4 MiB. Hangs at 4 MiB + 4 KiB.</td><td>Not measured</td></tr>
+<tr><td class="wrap">The same, with <code>NCCL_P2P_NVL_CHUNKSIZE=131072</code></td><td class="wrap">Completes to 2 MiB. Hangs at 2 MiB + 4 KiB.</td><td>Not measured</td></tr>
+<tr><td class="wrap">Rank 1 receives first, rank 0 sends first</td><td class="wrap">Completes at all sizes</td><td class="wrap">Completes at all sizes</td></tr>
+<tr><td class="wrap">Both calls in one group</td><td class="wrap">Completes at all sizes</td><td class="wrap">Completes at all sizes</td></tr>
+</tbody></table></div>
+<div class="prose"><p>The P2P limit is exactly channels × 8 × chunk size. Each channel carries one part of the message, and each part must fit in 8 chunks. The network path has more buffers on the way, so its limit is higher.</p></div>
+<div class="prose"><p>Our default chunk is 512 KiB, so 8 chunks are equal to <code>NCCL_BUFFSIZE</code>. On PCIe, or in a communicator with more than one node, the chunk is 128 KiB. Each channel then holds only 1 MiB.</p></div>
+<div class="prose"><p>The first transfer is a different case. The connection of a send needs the receive side of the peer. In our test, the host calls returned on both ranks, but the kernels never ended. With sockets, the first send failed, because the peer had no receive address yet.</p></div>
+<div class="note caution"><span class="tag">Gotcha</span><span><b>A test with small messages does not prove that the order is safe.</b> The same code can hang when the batch size grows past the buffer limit, or when the first call goes to a new peer.</span></div>
+<div class="code"><div class="bar"><span>Safe exchange between two ranks</span><button type="button" class="copy">Copy</button></div><pre>ncclGroupStart();
+ncclSend(sendbuf, count, ncclBfloat16, peer, comm, stream);
+ncclRecv(recvbuf, count, ncclBfloat16, peer, comm, stream);
+ncclGroupEnd();</pre></div>
+</section>
+
+<section id="count">
+<div class="eyebrow"><b>05</b> · Trap</div>
+<h2>Count mismatch: wrong data without an error</h2>
+<div class="prose"><p>The sender and the receiver each make their own plan from their own count. If the counts are different, the two plans are different. NCCL has no message header that can show the difference.</p></div>
+<figure class="fig an" id="cntF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 280" role="img" aria-label="Animation. The sender divides 1 MiB into two parts of 512 KiB. The receiver divides 512 KiB into two parts of 256 KiB. Channel 1 writes bytes from offset 512 KiB to offset 256 KiB."></svg></div>
+<figcaption>Each side divides its own count between the channels. Channel 1 of the receiver gets the start of the second half of the sender.</figcaption></figure>
+<div class="tbl"><table><thead><tr><th>Rank 0 sends</th><th>Rank 1 receives</th><th>What occurred</th></tr></thead><tbody>
+<tr><td>1 MiB</td><td>512 KiB</td><td class="wrap"><b>Wrong data, no error.</b> 262,144 of 524,288 bytes were wrong. The next correct exchange worked.</td></tr>
+<tr><td>512 KiB</td><td>1 MiB</td><td class="wrap"><b>Wrong data, no error.</b> 261,120 bytes of the first half were wrong. The next exchange worked.</td></tr>
+<tr><td>4 KiB</td><td>2 KiB</td><td class="wrap">The 2 KiB were correct. The next exchange worked.</td></tr>
+<tr><td>2 KiB</td><td>4 KiB</td><td class="wrap"><b>Hang.</b> The receiver waits for data that never comes.</td></tr>
+<tr><td>16 MiB</td><td>8 MiB</td><td class="wrap">The call completed. <b>The next correct exchange hung.</b></td></tr>
+<tr><td>8 MiB</td><td>16 MiB</td><td class="wrap"><b>Hang</b> on the receiver.</td></tr>
+</tbody></table></div>
+<div class="prose"><p>All cases used 2 ranks with the P2P transport and connections that already existed. The result depends on the channels and the protocol of each side, so other sizes can give other results.</p></div>
+<div class="note info"><span class="tag">Do this</span><span><b>Send the sizes first.</b> For variable sizes, as in MoE token dispatch, exchange the counts with a small AlltoAll. Then post the sends and receives with these counts, also for counts of 0.</span></div>
+</section>
+
+<section id="group">
+<div class="eyebrow"><b>06</b> · API</div>
+<h2>Groups</h2>
+<div class="prose"><p><code>ncclGroupStart</code> and <code>ncclGroupEnd</code> collect calls. At the group end, NCCL connects new peers, makes one plan, and starts the kernels. For point-to-point calls, a group has three effects.</p></div>
+<ul class="plain">
+<li><b>The calls do not block each other.</b> The planner pairs a send and a receive of the same round in one work item. One part of the warps sends, and the other part receives.</li>
+<li><b>New connections are made together.</b> All new peers of the group connect in one step at the group end.</li>
+<li><b>One kernel does many transfers.</b> An AlltoAll of 8 ranks is 16 calls in one group, and one kernel does all of them.</li>
+</ul>
+<div class="prose"><p>We compared 8 ranks with one group of 16 calls against <code>ncclAlltoAll</code>. The times were within 2% at all sizes, from 1 KiB to 8 MiB for each peer. They use the same engine.</p></div>
+<div class="tbl"><table><thead><tr><th>Bytes for each peer, 8 ranks</th><th>One group of sends and receives</th><th><code>ncclAlltoAll</code></th></tr></thead><tbody>
+<tr><td>1 KiB</td><td>12.1 µs</td><td>11.8 µs</td></tr>
+<tr><td>64 KiB</td><td>20.3 µs</td><td>19.8 µs</td></tr>
+<tr><td>1 MiB</td><td>293 µs</td><td>295 µs</td></tr>
+<tr><td>8 MiB</td><td>2,318 µs</td><td>2,337 µs</td></tr>
+</tbody></table></div>
+<h3>What a group does not do</h3>
+<ul class="plain">
+<li><b>It does not wait for completion.</b> <code>ncclGroupEnd</code> returns when the work is on the stream. With a nonblocking communicator, it can return <code>ncclInProgress</code>.</li>
+<li><b>It does not reorder calls to the same peer.</b> They stay in program order, one in each epoch.</li>
+<li><b>It does not remove the need for matching calls.</b> Each send still needs one receive on the peer, in the same position.</li>
+</ul>
+<div class="prose"><p>A group can mix collectives and point-to-point calls. It can also include more than one communicator, for example when one thread controls many GPUs.</p></div>
+</section>
+
+<section id="sched">
+<div class="eyebrow"><b>07</b> · Plan</div>
+<h2>Rounds and channels</h2>
+<div class="prose"><p>The round schedule makes sure that no rank gets data from two senders in one round. NCCL makes it one time, at initialization.</p></div>
+<ul class="plain">
+<li><b>One node.</b> In round <i>d</i>, local rank <i>i</i> sends to <i>i</i> + <i>d</i> and receives from <i>i</i> − <i>d</i>, modulo the number of local ranks.</li>
+<li><b>More nodes.</b> NCCL divides the ranks into groups of 8 (<code>NCCL_P2P_SCHEDULE_GROUP_SIZE</code>). It first does all 8 deltas inside one group of the peer. Then it goes to the next group. The group distance follows 0, 1, 3, 6, 10, 15, and so on.</li>
+</ul>
+<div class="prose"><p>Each round has a base channel. On one node, the base is the round number with its bits in reverse order. With 32 channels, rounds 0, 1, 2, and 3 start at channels 0, 16, 8, and 24. Thus neighboring rounds use channels that are far apart.</p></div>
+<div class="stepper" id="schX">
+<div class="row"><span class="lbl">GPUs in each node</span><span id="sG"></span></div>
+<div class="row"><span class="lbl">Nodes</span><span id="sN"></span></div>
+<div class="row"><label class="lbl" for="sR">Rank</label><input type="range" id="sR" min="0" max="7" step="1" value="0"><span class="mono" id="sRv"></span></div>
+<div class="scroll"><svg id="sM" viewBox="0 0 860 260" role="img" aria-label="Table of rounds for one rank: the peer that it sends to, the peer that it receives from, and the base channel" style="display:block;width:100%;min-width:700px"></svg></div>
+<div class="simout" id="sO"></div>
+</div>
+<h3>How many channels a peer gets</h3>
+<div class="prose"><p>The topology gives each peer a maximum number of channels. The planner then selects a number for each message, between a minimum and this maximum.</p></div>
+<div class="tbl"><table><thead><tr><th>Path to the peer</th><th>Maximum channels for each peer</th></tr></thead><tbody>
+<tr><td>NVLink</td><td class="wrap">2 × (bandwidth of the path ÷ bandwidth of one NVLink)</td></tr>
+<tr><td>PCIe</td><td>2</td></tr>
+<tr><td>Network</td><td class="wrap">The larger of the NIC count and NIC bandwidth ÷ 14 GB/s, or <code>NCCL_NCHANNELS_PER_NET_PEER</code></td></tr>
+</tbody></table></div>
+<div class="prose"><p>NCCL rounds the result up to a power of two and limits it to the number of P2P channels. The minimum is halved until all peers fit in the P2P channels. On one HGX H100 node with 8 ranks, this gives a minimum of 4 and a maximum of 32.</p></div>
+<div class="prose"><p>For one message, the planner starts at the minimum. A small message can get fewer channels, because each part must be at least 1/8 chunk on one node and 1/2 chunk on more nodes. The planner then doubles the channels while each part is larger than 32 chunks on one node, or one chunk on more nodes. Each part is a multiple of 4 KiB.</p></div>
+</section>
+
+<section id="proto">
+<div class="eyebrow"><b>08</b> · Plan</div>
+<h2>Protocol and chunk size</h2>
+<div class="prose"><p>Point-to-point has two <a href="../nccl-algorithms-deep-dive/#proto">protocols</a>. LL sends data with flags in 8-byte stores, so the receiver sees the data at once. Simple sends large chunks and then updates a counter. The P2P kernel has no LL128.</p></div>
+<ol class="steps">
+<li><b>Count the channels for Simple.</b> Use the rule of the last section.</li>
+<li><b>Test the LL limit.</b> LL is used if the message is at most the channels × <code>NCCL_P2P_LL_THRESHOLD</code> (16 KiB). There is a second test for messages that fit in one LL step on all channels.</li>
+<li><b>Remove LL where it cannot work.</b> Network connections have no LL buffer by default. A send to yourself is a copy.</li>
+<li><b>Select the chunk.</b> One chunk size applies to all peers of a communicator. It is 512 KiB if all GPUs are on one NVLink node, and 128 KiB with PCIe or with more than one node. On the network, small messages get a half or a quarter of it.</li>
+</ol>
+<div class="viz" id="latV"><div class="vt">Time of one exchange, 2 ranks, both directions</div><div class="vs">Measured with NCCL 2.32.7 on one RTX 4090, under MPS. P2P transport between two processes on the same GPU.</div><div class="lg" id="latL"></div><div class="scroll"><svg id="latS" viewBox="0 0 860 360" role="img" aria-label="Line chart of the time for one exchange against the message size, for four settings"></svg></div><div class="tip" id="latT"></div><details><summary>Show the data as a table</summary><div class="tbl" id="latD"></div></details></div>
+<div class="prose"><p>The default curve jumps between 32 KiB and 64 KiB. This is the change from LL on 2 channels to Simple. Without LL, the smallest exchange takes 10.2 µs and not 5.7 µs.</p></div>
+<div class="prose"><p>A higher threshold is not better. With 256 KiB, LL helps at 64 KiB, but 256 KiB and 512 KiB become 1.6 and 2.3 times slower. LL uses half of each line for flags, so its bandwidth is low.</p></div>
+<div class="stepper" id="planX">
+<div class="row"><span class="lbl">System and peer</span><span id="pP"></span></div>
+<div class="row"><label class="lbl" for="pS">Message size</label><input type="range" id="pS" min="0" max="30" step="1" value="20"><span class="mono" id="pSv"></span></div>
+<div class="row"><span class="lbl">NCCL_P2P_LL_THRESHOLD</span><span id="pL"></span></div>
+<div class="row"><span class="lbl">NCCL_BUFFSIZE</span><span id="pB"></span></div>
+<div class="scroll"><svg id="pM" viewBox="0 0 860 120" role="img" aria-label="The message divided into parts, one for each channel" style="display:block;width:100%;min-width:700px"></svg></div>
+<div class="out3" id="pO"></div>
+<div class="simout" id="pW"></div>
+</div>
+<div class="prose"><p>The explorer uses the planner functions of NCCL 2.32.7. For the first preset, its protocol limits agree with the measured curves above. For the other presets, the values come from the functions with the topology values of those systems. We did not measure them.</p></div>
+</section>
+
+<section id="kernel">
+<div class="eyebrow"><b>09</b> · GPU</div>
+<h2>Inside the kernel</h2>
+<div class="prose"><p>The P2P kernel has 640 threads in each block, which is 20 warps. Each block operates one channel. One channel can hold up to 8 work items at the same time, and each item is one send, one receive, or both.</p></div>
+<figure class="fig an" id="warpF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 250" role="img" aria-label="Animation. The 20 warps of one block are divided between 1, 2, 4, and 8 work items. Each item has send warps and receive warps."></svg></div>
+<figcaption>Each work item gets the same number of warps. Inside an item, the send warps are one more than the receive warps, or the same number.</figcaption></figure>
+<div class="tbl"><table><thead><tr><th>Work items in the channel</th><th>Warps for each item</th><th>Receive warps</th><th>Send warps</th><th>Unused</th></tr></thead><tbody>
+<tr><td>1</td><td>20</td><td>9</td><td>10</td><td>1</td></tr>
+<tr><td>2</td><td>10</td><td>4</td><td>5</td><td>2</td></tr>
+<tr><td>4</td><td>5</td><td>2</td><td>3</td><td>0</td></tr>
+<tr><td>8</td><td>2</td><td>1</td><td>1</td><td>4</td></tr>
+</tbody></table></div>
+<div class="prose"><p>An item with only a send gives all its warps to the send. Thus 8 peers on one channel get only one or two warps each. This is the cost of many peers in one round: each peer gets less bandwidth, but all peers progress.</p></div>
+<div class="prose"><p>Each block is one SM that your model cannot use during the transfer. An exchange with 32 channels takes 32 SMs. The communicator setting <code>maxCTAs</code> limits this. For overlap with compute, test a lower value.</p></div>
+</section>
+
+<section id="nvl">
+<div class="eyebrow"><b>10</b> · Path</div>
+<h2>Inside a node: the P2P transport</h2>
+<div class="prose"><p>The P2P transport is used when two GPUs can access the memory of each other, through NVLink or PCIe. The sender and the receiver share a staging buffer in GPU memory. The figure shows four ways to move the data.</p></div>
+<figure class="fig an" id="pathF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 250" role="img" aria-label="Animation. Four data paths between two GPUs: write, read, registered buffer, and copy engine. Each shows where the staging buffer is and which unit copies the data."></svg></div>
+<figcaption>NVLink carries each byte one time in all four modes. The modes differ in the number of local copies and in the unit that does the copy.</figcaption></figure>
+<div class="tbl"><table><thead><tr><th>Mode</th><th>Staging buffer</th><th>Who copies</th><th>When</th></tr></thead><tbody>
+<tr><td><b>Write</b></td><td class="wrap">On the receiver</td><td class="wrap">Sender SMs write over the link. Receiver SMs copy to the user buffer.</td><td class="wrap">Default</td></tr>
+<tr><td><b>Read</b></td><td class="wrap">Simple buffer on the sender</td><td class="wrap">Sender SMs copy locally. Receiver SMs read over the link.</td><td class="wrap">Default only for two A100 GPUs on NVLink. <code>NCCL_P2P_READ_ENABLE</code> changes it.</td></tr>
+<tr><td><b>Registered</b></td><td class="wrap">None for Simple</td><td class="wrap">Sender SMs write directly into the user buffer of the peer.</td><td class="wrap">Buffer registered with <code>ncclCommRegister</code>, or the call is in a captured CUDA graph</td></tr>
+<tr><td><b>Copy engine</b></td><td class="wrap">On the sender and on the receiver</td><td class="wrap">Sender SMs fill a local buffer. A CPU thread starts a <code>cudaMemcpyAsync</code> for each step.</td><td class="wrap"><code>NCCL_P2P_USE_CUDA_MEMCPY=1</code>. Only Simple uses it.</td></tr>
+</tbody></table></div>
+<div class="prose"><p>Registered buffers also use very large chunks on an all-NVLink node. One channel then moves its full part in one step.</p></div>
+<h3>How the memory is shared</h3>
+<ul class="plain">
+<li><b>Direct pointer:</b> both ranks are in one process. NCCL uses the pointer directly. <code>NCCL_P2P_DIRECT_DISABLE=1</code> stops this.</li>
+<li><b>CUMEM:</b> the default for different processes. NCCL exports the buffer with the CUDA virtual memory API.</li>
+<li><b>IPC:</b> the older CUDA IPC handles, when <code>NCCL_CUMEM_ENABLE=0</code>.</li>
+<li><b>Indirect:</b> two GPUs without a direct path use a third GPU between them. The log shows <code>P2P/indirect</code>.</li>
+</ul>
+<h3>When NCCL does not use P2P</h3>
+<div class="prose"><p><code>NCCL_P2P_LEVEL</code> sets the longest PCIe path for P2P. The default is <code>PXB</code>, which permits PCIe switches but not the CPU host bridge. On AMD CPUs with at most two GPUs, the default is <code>SYS</code>. NVLink always permits P2P.</p></div>
+<div class="prose"><p>Inside one node, NCCL can also select the network. It does this when both GPUs reach a NIC faster than they reach each other. <code>NCCL_NET_DISABLE_INTRA=1</code> stops this.</p></div>
+<div class="note caution"><span class="tag">Gotcha</span><span><b><code>NCCL_P2P_DISABLE=1</code> does not affect ranks on the same GPU.</b> It sets the level to <code>LOC</code>, and the path between two ranks on one GPU is also <code>LOC</code>. We found this in our test logs: the transport stayed <code>P2P/CUMEM</code>.</span></div>
+<div class="viz" id="bwV"><div class="vt">Bandwidth of one transfer, 2 ranks</div><div class="vs">Measured on one RTX 4090. The P2P lines copy inside one GPU, so they do not show NVLink speed. The socket line uses TCP over the loopback interface.</div><div class="lg" id="bwL"></div><div class="scroll"><svg id="bwS" viewBox="0 0 860 360" role="img" aria-label="Line chart of the bandwidth against the message size for P2P in one direction, P2P in both directions, and sockets in both directions"></svg></div><div class="tip" id="bwT"></div><details><summary>Show the data as a table</summary><div class="tbl" id="bwD"></div></details></div>
+<div class="prose"><p>Two settings decreased the large-message bandwidth on this GPU. One channel instead of two gave 28.7 GB/s and not 53.9 GB/s. A chunk of 128 KiB instead of 512 KiB gave 40.5 GB/s. The read mode gave no difference, as expected on one GPU.</p></div>
+</section>
+
+<section id="shm">
+<div class="eyebrow"><b>11</b> · Path</div>
+<h2>Inside a node: host memory (SHM)</h2>
+<div class="prose"><p>NCCL uses the SHM transport when two GPUs are on one host but P2P is not permitted. An example is two GPUs on different CPU sockets without NVLink. The staging buffer is in pinned host memory.</p></div>
+<ul class="plain">
+<li><b>Path:</b> the sender GPU writes into host memory through PCIe. The receiver GPU reads it through PCIe.</li>
+<li><b>Buffer location:</b> by default, the buffer is in the memory near the receiver. <code>NCCL_SHM_LOCALITY=1</code> puts it near the sender.</li>
+<li><b>Disable:</b> <code>NCCL_SHM_DISABLE=1</code>. NCCL then uses the network inside the node.</li>
+</ul>
+<div class="prose"><p>We could not measure SHM. Our ranks share one GPU, so the path is always <code>LOC</code> and P2P is always permitted.</p></div>
+</section>
+
+<section id="net">
+<div class="eyebrow"><b>12</b> · Path</div>
+<h2>Between nodes: the network</h2>
+<div class="prose"><p>On the network, a CPU thread called the <b>proxy</b> operates the NIC for each GPU. The kernel writes chunks into a buffer and increases a counter. The proxy sees the counter, starts a network send, and tells the kernel when the buffer is free again.</p></div>
+<figure class="fig an" id="netF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 280" role="img" aria-label="Animation. Chunks go from the sender GPU to a shared buffer, then through two NICs into the shared buffer of the receiver GPU. A proxy thread on each CPU posts the work."></svg></div>
+<figcaption>All network peers of one GPU share one buffer pool. Memory thus does not grow with the number of network peers.</figcaption></figure>
+<ul class="plain">
+<li><b>Shared buffers.</b> Each local rank has one pool of channels × 16 steps × chunk. All network peers use it.</li>
+<li><b>Simple only.</b> The pool has no LL area. <code>NCCL_ALLOC_P2P_NET_LL_BUFFERS=1</code> adds one.</li>
+<li><b>GPUDirect RDMA.</b> If the NIC can access GPU memory, the pool is in GPU memory. If not, it is in host memory, and each chunk crosses PCIe one more time.</li>
+<li><b>Registered buffers.</b> The NIC can read the user buffer directly. The chunk then becomes very large, and the staging step is removed.</li>
+<li><b>PXN.</b> A GPU can send through the NIC of a different local GPU. See the <a href="../nccl-algorithms-deep-dive/#alltoall">AlltoAll section</a> of the algorithms document.</li>
+</ul>
+<div class="prose"><p>Our socket test on one computer took 21 µs for the smallest exchange and reached 4.2 GB/s. These numbers show the costs of the proxy and of TCP. They do not show the speed of a real NIC.</p></div>
+</section>
+
+<section id="conn">
+<div class="eyebrow"><b>13</b> · Cost</div>
+<h2>Connections and memory</h2>
+<div class="prose"><p>NCCL connects a pair of ranks at the first transfer between them, not at initialization. <code>NCCL_RUNTIME_CONNECT=0</code> does not change this for sends and receives. It connects the rings, the trees, and the other collective algorithms. For sends and receives, it connects only the peers that use a path through a different GPU.</p></div>
+<div class="tbl"><table><thead><tr><th>Ranks, each with all peers in one group</th><th>First call</th><th>Later calls</th><th>GPU memory for each peer</th></tr></thead><tbody>
+<tr><td>2 ranks, P2P</td><td>9.5 ms</td><td>0.021 ms</td><td>24 MiB</td></tr>
+<tr><td>4 ranks, P2P</td><td>22.5 ms</td><td>0.021 ms</td><td>24 MiB</td></tr>
+<tr><td>8 ranks, P2P</td><td>54.1 ms</td><td>0.030 ms</td><td>24 MiB</td></tr>
+<tr><td>8 ranks, P2P, <code>NCCL_BUFFSIZE=1048576</code></td><td>53.7 ms</td><td>0.032 ms</td><td>20 MiB</td></tr>
+<tr><td>8 ranks, P2P, <code>NCCL_MAX_P2P_NCHANNELS=1</code></td><td>35.1 ms</td><td>0.038 ms</td><td>12 MiB</td></tr>
+</tbody></table></div>
+<div class="prose"><p>The memory comes from <code>ncclCommMemStats</code>. Each channel to each peer costs 12 MiB. The receive side holds buffers for LL (512 KiB), LL128 (4.69 MiB), and Simple (4 MiB), rounded up to 10 MiB. The send side is 2 MiB.</p></div>
+<div class="prose"><p>The LL128 buffer is allocated, but the P2P kernel never uses it. With 1 MiB buffers, the receive side becomes 6.2 MiB, which rounds up to 8 MiB.</p></div>
+<div class="stepper" id="memX">
+<div class="row"><label class="lbl" for="mP">Peers through P2P</label><input type="range" id="mP" min="1" max="71" step="1" value="7"><span class="mono" id="mPv"></span></div>
+<div class="row"><span class="lbl">Channels for each peer</span><span id="mC"></span></div>
+<div class="row"><span class="lbl">NCCL_BUFFSIZE</span><span id="mB"></span></div>
+<div class="scroll"><svg id="mM" viewBox="0 0 860 110" role="img" aria-label="Bar of the connection memory compared with 80 GB of GPU memory" style="display:block;width:100%;min-width:700px"></svg></div>
+<div class="simout" id="mO"></div>
+</div>
+<div class="prose"><p>The calculator uses the measured 12 MiB for each channel and peer. On one HGX H100 node, each peer can have 32 channels. An AlltoAll on 8 GPUs then needs approximately 2.6 GiB on each GPU. This is our calculation from the source. We did not measure it on H100.</p></div>
+<div class="note info"><span class="tag">Do this</span><span><b>Connect at startup.</b> Do one small exchange with all peers in one group before training starts. The connect time and the memory then appear before the memory peak of the model, not in the first step.</span></div>
+<div class="prose"><p>Network peers are different. They share the pool of the <a href="#net">last section</a>, so their memory does not grow with the number of peers. In our socket test, the pool was in host memory, and the network peers used no GPU memory.</p></div>
+</section>
+
+<section id="rma">
+<div class="eyebrow"><b>14</b> · API</div>
+<h2>One-sided: put and signal</h2>
+<div class="prose"><p>Since NCCL 2.29, a rank can write into the memory of a peer without a call on the peer. <code>ncclPutSignal</code> writes the data and then increments a signal on the peer. The peer calls <code>ncclWaitSignal</code> when it needs the data.</p></div>
+<figure class="fig an" id="putF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 260" role="img" aria-label="Animation. Two-sided: the receiver posts a receive, the data goes through the staging buffer, and SMs copy it. One-sided: a copy engine writes into the window of the peer, and then a signal arrives."></svg></div>
+<figcaption>The one-sided path has no staging buffer. Inside an NVLink domain, a copy engine writes the data and the signal.</figcaption></figure>
+<ul class="plain">
+<li><b>Windows.</b> The target memory must be a window. Allocate it with <code>ncclMemAlloc</code> and register it with <code>ncclCommWindowRegister</code>.</li>
+<li><b>Order.</b> Puts to the same peer and context arrive in program order, the data and the signals. Puts to different peers or contexts can complete in any order.</li>
+<li><b>Contexts.</b> The communicator setting <code>numRmaCtx</code> sets the number of contexts, with a default of 1. More than one context needs NCCL 2.31.</li>
+<li><b>Paths.</b> Peers in the same NVLink domain get copy-engine writes. Other peers get a proxy thread that uses the network plugin.</li>
+<li><b>Requirements.</b> The CUDA virtual memory API, and network support for the RMA proxy. Our socket test printed that the socket RMA needs GDRCopy.</li>
+</ul>
+<div class="viz" id="putV"><div class="vt">Ping-pong time, 2 ranks</div><div class="vs">Measured on one RTX 4090. One round trip is a transfer in each direction. Logarithmic axis.</div><div class="lg" id="putL"></div><div class="scroll"><svg id="putS" viewBox="0 0 860 300" role="img" aria-label="Bar chart of the round-trip time for put and signal against send and receive, at five sizes"></svg></div><div class="tip" id="putT"></div><details><summary>Show the data as a table</summary><div class="tbl" id="putD"></div></details></div>
+<div class="prose"><p>At 64 MiB, one round trip with put took 330 µs and with send and receive 1,232 µs. The one-sided path removes the staging copy and uses no SMs. At 16 MiB, the put result is too fast for the memory, because the data stays in the 72 MB L2 cache.</p></div>
+<div class="note info"><span class="tag">Your kernel</span><span>The device API can do the same from inside your own kernel, with load-store access on NVLink and GPU-initiated network puts. The <a href="../gpu-network-engines-deep-dive/">GPU Network Engines Deep Dive</a> explains it.</span></div>
+</section>
+
+<section id="ai">
+<div class="eyebrow"><b>15</b> · Use</div>
+<h2>Patterns in AI systems</h2>
+<div class="tbl"><table><thead><tr><th>Pattern</th><th>Calls</th><th>Trap</th><th>Do this</th></tr></thead><tbody>
+<tr><td class="wrap"><b>Pipeline parallel</b></td><td class="wrap">Stage <i>i</i> sends activations to <i>i</i> + 1 and receives gradients from <i>i</i> + 1</td><td class="wrap">In a 1F1B schedule, two stages can both send first. Small micro-batches work, and a larger one hangs.</td><td class="wrap">Put the send and the receive of one step in one group</td></tr>
+<tr><td class="wrap"><b>Expert parallel</b> (MoE)</td><td class="wrap">AlltoAllV: sends and receives with different counts in one group</td><td class="wrap">A wrong count gives wrong tokens without an error. A skipped send of 0 shifts later messages.</td><td class="wrap">Exchange the counts first. Post all calls, also with count 0.</td></tr>
+<tr><td class="wrap"><b>Context parallel</b>, ring attention</td><td class="wrap">Each step: send keys and values to the next rank, receive from the previous rank</td><td class="wrap">The transfer kernel takes SMs from the attention kernel.</td><td class="wrap">Limit <code>maxCTAs</code> and measure the overlap</td></tr>
+<tr><td class="wrap"><b>Disaggregated inference</b></td><td class="wrap">Prefill GPUs send the KV cache to decode GPUs</td><td class="wrap">Each new pair pays the connect time and the connection memory.</td><td class="wrap">Connect at startup. Test one-sided puts into a registered window.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="torch">
+<div class="eyebrow"><b>16</b> · Framework</div>
+<h2>PyTorch</h2>
+<div class="prose"><p>PyTorch 2.16 has a new NCCL backend. We read the source of two releases. We did not run PyTorch for this document.</p></div>
+<div class="tbl"><table><thead><tr><th>Call</th><th><a href="https://github.com/pytorch/pytorch/blob/v2.12.0/torch/csrc/distributed/c10d/ProcessGroupNCCL.cpp">PyTorch 2.12</a></th><th><a href="https://github.com/pytorch/pytorch/blob/v2.16.0/torch/csrc/distributed/c10d/nccl2/ProcessGroupNCCL.cpp">PyTorch 2.16</a></th></tr></thead><tbody>
+<tr><td class="wrap"><code>send</code> or <code>isend</code>, not batched</td><td class="wrap">A new 2-rank communicator for each pair of ranks. With <code>device_id</code> in <code>init_process_group</code>, the main communicator, and all operations of the group run one after the other.</td><td class="wrap">The main communicator. Each call is its own NCCL group. Asynchronous calls go to one internal stream.</td></tr>
+<tr><td class="wrap"><code>batch_isend_irecv</code></td><td class="wrap">The main communicator, one NCCL group</td><td class="wrap">The main communicator, one NCCL group</td></tr>
+</tbody></table></div>
+<div class="prose"><p>In 2.16, two <code>isend</code> and <code>irecv</code> calls go to one stream in the order of the calls. Thus the <a href="#deadlock">deadlock</a> of two sends first can occur, and the buffer limit decides if it hangs.</p></div>
+<div class="note info"><span class="tag">Do this</span><span>Use <code>batch_isend_irecv</code> for each exchange. Its documentation states that the order of sends and receives in the list does not matter. The order to one peer in one direction still matters.</span></div>
+</section>
+
+<section id="env">
+<div class="eyebrow"><b>17</b> · Settings</div>
+<h2>Environment variables</h2>
+<div class="tbl"><table><thead><tr><th>Variable</th><th>Default</th><th>Effect on sends and receives</th></tr></thead><tbody>
+<tr><td><code>NCCL_P2P_LL_THRESHOLD</code></td><td>16384</td><td class="wrap">LL limit for each channel. A higher value can make medium messages slower.</td></tr>
+<tr><td><code>NCCL_BUFFSIZE</code></td><td>4194304</td><td class="wrap">Staging buffer for each channel. Sets the memory. The chunk is at most 1/8 of it, and an unmatched send can fill 8 chunks for each channel.</td></tr>
+<tr><td><code>NCCL_P2P_NVL_CHUNKSIZE</code></td><td>524288</td><td class="wrap">Chunk on a one-node, all-NVLink communicator</td></tr>
+<tr><td><code>NCCL_P2P_PCI_CHUNKSIZE</code></td><td>131072</td><td class="wrap">Chunk on a one-node communicator with PCIe</td></tr>
+<tr><td><code>NCCL_P2P_NET_CHUNKSIZE</code></td><td>131072</td><td class="wrap">Chunk with more than one node. 2 or 4 times larger on some Arm systems with Blackwell or Rubin.</td></tr>
+<tr><td><code>NCCL_MAX_P2P_NCHANNELS</code></td><td>64</td><td class="wrap">Maximum P2P channels. Also limits the channels for each peer and the memory.</td></tr>
+<tr><td><code>NCCL_MIN_P2P_NCHANNELS</code></td><td>1</td><td class="wrap">Minimum P2P channels</td></tr>
+<tr><td><code>NCCL_NCHANNELS_PER_NET_PEER</code></td><td>auto</td><td class="wrap">Channels for each network peer</td></tr>
+<tr><td><code>NCCL_P2P_SCHEDULE_GROUP_SIZE</code></td><td>8</td><td class="wrap">Size of the rank groups in the multi-node round schedule</td></tr>
+<tr><td><code>NCCL_P2P_LEVEL</code></td><td>PXB</td><td class="wrap">Longest path for the P2P transport. <code>NVL</code>, <code>PIX</code>, <code>PXB</code>, <code>PHB</code>, and <code>SYS</code> are common values.</td></tr>
+<tr><td><code>NCCL_P2P_DISABLE</code></td><td>0</td><td class="wrap">1 disables P2P, except between ranks on the same GPU</td></tr>
+<tr><td><code>NCCL_P2P_READ_ENABLE</code></td><td>auto</td><td class="wrap">Read mode. Automatic only for A100 pairs on NVLink.</td></tr>
+<tr><td><code>NCCL_P2P_USE_CUDA_MEMCPY</code></td><td>0</td><td class="wrap">1 moves Simple data with the copy engine and a CPU thread</td></tr>
+<tr><td><code>NCCL_P2P_DIRECT_DISABLE</code></td><td>0</td><td class="wrap">1 stops the direct pointer between ranks in one process</td></tr>
+<tr><td><code>NCCL_SHM_DISABLE</code></td><td>0</td><td class="wrap">1 disables the host-memory transport</td></tr>
+<tr><td><code>NCCL_NET_DISABLE_INTRA</code></td><td>0</td><td class="wrap">1 stops the use of the network inside one node</td></tr>
+<tr><td><code>NCCL_PXN_DISABLE</code></td><td>0</td><td class="wrap">1 stops sends through the NIC of a different local GPU</td></tr>
+<tr><td><code>NCCL_P2P_PXN_LEVEL</code></td><td>2</td><td class="wrap">0: no PXN. 1: PXN when necessary. 2: PXN as much as possible.</td></tr>
+<tr><td><code>NCCL_ALLOC_P2P_NET_LL_BUFFERS</code></td><td>0</td><td class="wrap">1 adds LL buffers for network peers</td></tr>
+<tr><td><code>NCCL_RUNTIME_CONNECT</code></td><td>1</td><td class="wrap">0 connects the collectives at initialization. Sends and receives still connect at the first use.</td></tr>
+<tr><td><code>NCCL_RMA_EAGER_INIT</code></td><td>unset</td><td class="wrap">1 is necessary for <code>ncclSignal</code> and <code>ncclWaitSignal</code> without a registered window</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="gotchas">
+<div class="eyebrow"><b>18</b> · Summary</div>
+<h2>Sixteen gotchas</h2>
+<ol class="steps">
+<li><b>Two sends first can hang.</b> On P2P, the size limit is channels × 8 chunks, which is only 1 MiB for each channel with 128 KiB chunks. <a href="#deadlock">Why</a></li>
+<li><b>The first transfer to a new peer is stricter.</b> Two sends first hung at 1 KiB on P2P, and failed on sockets. <a href="#deadlock">Why</a></li>
+<li><b>A count mismatch has no error.</b> It gives wrong data, a hang now, or a hang in a later call. <a href="#count">Why</a></li>
+<li><b>A skipped call shifts all later messages.</b> This includes sends and receives of 0 bytes. <a href="#match">Why</a></li>
+<li><b>There are no tags.</b> Two messages to the same peer match by order only. <a href="#match">Why</a></li>
+<li><b>A send to yourself needs a receive in the same group.</b> <a href="#match">Why</a></li>
+<li><b><code>ncclGroupEnd</code> does not mean done.</b> Synchronize the stream or use an event. <a href="#group">Why</a></li>
+<li><b>The message size changes the protocol and the channels.</b> The time can jump between two sizes. <a href="#proto">Why</a></li>
+<li><b>A higher LL threshold can be slower.</b> We measured 2.3 times slower at 512 KiB. <a href="#proto">Why</a></li>
+<li><b>Many peers in one channel share 20 warps.</b> Each peer then gets less bandwidth. <a href="#kernel">Why</a></li>
+<li><b>Transfers take SMs.</b> Each channel is one block that compute cannot use. <a href="#kernel">Why</a></li>
+<li><b>Each P2P peer costs memory.</b> 12 MiB for each channel, and up to 32 channels for each peer on H100. <a href="#conn">Why</a></li>
+<li><b>The first call pays the connect time.</b> 54 ms for 7 peers in our test. <a href="#conn">Why</a></li>
+<li><b>Read mode is automatic only on A100.</b> H100 and B200 use write mode. <a href="#nvl">Why</a></li>
+<li><b><code>NCCL_P2P_DISABLE</code> does not separate ranks on one GPU.</b> <a href="#nvl">Why</a></li>
+<li><b>PyTorch asynchronous sends can share one stream.</b> Use <code>batch_isend_irecv</code>. <a href="#torch">Why</a></li>
+</ol>
+</section>
+
+<section id="debug">
+<div class="eyebrow"><b>19</b> · Procedure</div>
+<h2>Find a hang or a slow transfer</h2>
+<ol class="steps">
+<li><b>Record the calls.</b> On each rank, write the peer, the count, the type, and the stream of each send and receive. Compare the lists of each pair of ranks.</li>
+<li><b>Find the first difference.</b> The first position where a count is different, or where one list is shorter, is usually the cause.</li>
+<li><b>Look at the connections.</b> Set <code>NCCL_DEBUG=INFO</code> and <code>NCCL_DEBUG_SUBSYS=INIT,P2P,NET</code>. A line with <code>/1</code> after the channel is a point-to-point connection.</li>
+<li><b>Look for the order deadlock.</b> If both ranks send first without a group, put the calls in one group.</li>
+<li><b>For speed, check the plan.</b> Use the explorer above with your size. Then test the registration of buffers and the number of channels.</li>
+</ol>
+<div class="code"><div class="bar"><span>Connection lines from our test, NCCL 2.32.7</span><button type="button" class="copy">Copy</button></div><pre>NCCL INFO 64 coll channels, 64 collnet channels, 0 nvls channels, 64 p2p channels, 2 p2p channels per peer
+NCCL INFO P2P Chunksize set to 524288
+NCCL INFO Channel 32/1 : 0[0] -> 1[0] via P2P/CUMEM
+NCCL INFO Channel 33/1 : 0[0] -> 1[0] via P2P/CUMEM</pre></div>
+<div class="prose"><p><code>NCCL_DEBUG=WARN</code> shows nothing for a count mismatch or an order deadlock. NCCL cannot see them, so the log stays empty.</p></div>
+</section>
+
+<section id="glossary">
+<div class="eyebrow"><b>20</b> · Words</div>
+<h2>Glossary</h2>
+<div class="tbl"><table><thead><tr><th>Word</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Channel</td><td class="wrap">One lane of the transfer. Each channel has its own connection, staging buffer, and GPU block.</td></tr>
+<tr><td>Chunk</td><td class="wrap">The unit that the kernel moves in one step</td></tr>
+<tr><td>Connection</td><td class="wrap">The buffers and the mapped memory between two ranks for one channel and one direction</td></tr>
+<tr><td>Context</td><td class="wrap">A separate ordered stream of one-sided operations. Set by <code>numRmaCtx</code>.</td></tr>
+<tr><td>Copy engine</td><td class="wrap">A DMA unit of the GPU that copies memory without SMs</td></tr>
+<tr><td>CTA</td><td class="wrap">A block of GPU threads. NCCL uses one CTA for each channel.</td></tr>
+<tr><td>Epoch</td><td class="wrap">One pass of the planner over all rounds. It takes at most one task from each queue.</td></tr>
+<tr><td>Group</td><td class="wrap">The calls between <code>ncclGroupStart</code> and <code>ncclGroupEnd</code>. They become one plan.</td></tr>
+<tr><td>LL</td><td class="wrap">The protocol with data and flags in each 8-byte store. Low latency, low bandwidth.</td></tr>
+<tr><td>Part</td><td class="wrap">The bytes of one message that one channel carries</td></tr>
+<tr><td>Peer</td><td class="wrap">The other rank of a send or a receive</td></tr>
+<tr><td>Proxy</td><td class="wrap">The CPU thread that operates the network, or the copy engine in copy-engine mode</td></tr>
+<tr><td>PXN</td><td class="wrap">A send through the NIC of a different GPU on the same node</td></tr>
+<tr><td>Registered buffer</td><td class="wrap">User memory that NCCL has mapped for direct access by the peer or the NIC</td></tr>
+<tr><td>Round</td><td class="wrap">One step of the schedule. In each round, each rank has one send peer and one receive peer.</td></tr>
+<tr><td>Signal</td><td class="wrap">A counter on the peer that a one-sided operation increments when the data has arrived</td></tr>
+<tr><td>Simple</td><td class="wrap">The protocol with large chunks, a memory fence, and one counter for each step</td></tr>
+<tr><td>Staging buffer</td><td class="wrap">The NCCL buffer between the sender and the receiver, with 8 steps for each channel</td></tr>
+<tr><td>Window</td><td class="wrap">Memory that is registered for one-sided access by all ranks</td></tr>
+<tr><td>Work item</td><td class="wrap">One send, one receive, or one of each, that a channel does at the same time as other items</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="puzzle">
+<div class="eyebrow"><b>21</b> · Test</div>
+<h2>Puzzles</h2>
+<div class="prose"><p>Some puzzles need a calculation. Each answer has an explanation, and your browser keeps your score.</p></div>
+<div class="qbar" id="qbar"><div><b id="qScore">0 / 16</b> <span id="qDone"></span></div><progress id="qProg" max="16" value="0" aria-label="Progress"></progress><button type="button" class="chip" id="qNext">Next open puzzle</button><button type="button" class="chip" id="qReset">Reset</button></div>
+<article class="q" id="q1" data-k="mc" data-a="2"><div class="qh"><span class="qn">1</span><p>Rank 0 calls send(A) and then send(B), both to rank 1. Rank 1 calls recv(X) and then recv(Y), both from rank 0. Where does B go?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>X</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>X or Y, by size</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>Y</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>NCCL selects by tag</span></button></div><div class="ans" hidden><b class="verdict"></b><p>Each direction between two ranks is one queue in program order. The second send matches the second receive.</p><p class="ts-note">Read: <a href="#match">Matching</a></p></div></article>
+<article class="q" id="q2" data-k="num" data-a="8" data-tol="0" data-u="MiB"><div class="qh"><span class="qn">2</span><p>P2P transport, 2 channels, NCCL_BUFFSIZE of 4 MiB. The connection exists. Both ranks send first without a group. What is the largest message in MiB that completes?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">MiB</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>Each channel holds 8 chunks of 512 KiB, which is 4 MiB. Two channels hold 8 MiB. We measured 8 MiB complete and 8 MiB + 4 KiB hang.</p><p class="ts-note">Read: <a href="#deadlock">Deadlocks</a></p></div></article>
+<article class="q" id="q3" data-k="num" data-a="4" data-tol="0" data-u="MiB"><div class="qh"><span class="qn">3</span><p>The same test with NCCL_BUFFSIZE of 2 MiB. What is the largest message in MiB that completes?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">MiB</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>The chunk becomes 1/8 of 2 MiB, which is 256 KiB. Each channel holds 8 chunks, 2 MiB. Two channels hold 4 MiB.</p><p class="ts-note">Read: <a href="#deadlock">Deadlocks</a></p></div></article>
+<article class="q" id="q4" data-k="mc" data-a="1"><div class="qh"><span class="qn">4</span><p>Two ranks have never exchanged data. Both call ncclSend and then ncclRecv, 1 KiB, without a group, on the P2P transport. What occurred in our test?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>Both calls completed</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>Both kernels never ended</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>NCCL printed a warning and completed</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>The second call failed</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The first transfer must also connect. In our test, the host calls returned, and the kernels hung at all sizes.</p><p class="ts-note">Read: <a href="#deadlock">Deadlocks</a></p></div></article>
+<article class="q" id="q5" data-k="mc" data-a="0"><div class="qh"><span class="qn">5</span><p>Rank 0 sends 1 MiB. Rank 1 posts a receive of 512 KiB. What does NCCL do?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>It completes, and part of the data is wrong</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>It returns ncclInvalidUsage</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>It receives the first 512 KiB correctly</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>It waits for a second receive</span></button></div><div class="ans" hidden><b class="verdict"></b><p>Each side divides its own count between the channels. The parts do not line up, and no message header exists to find the difference.</p><p class="ts-note">Read: <a href="#count">Count mismatch</a></p></div></article>
+<article class="q" id="q6" data-k="num" data-a="2" data-tol="0" data-u="warps"><div class="qh"><span class="qn">6</span><p>One channel has 8 work items. The block has 20 warps. How many warps does each work item get?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">warps</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>20 divided by 8 is 2, with 4 warps unused. With a send and a receive, each direction gets 1 warp.</p><p class="ts-note">Read: <a href="#kernel">Inside the kernel</a></p></div></article>
+<article class="q" id="q7" data-k="num" data-a="1" data-tol="0" data-u=""><div class="qh"><span class="qn">7</span><p>One node with 8 ranks. In round 3, which rank does rank 6 send to?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono"></span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>On one node, rank i sends to i + d in round d: (6 + 3) mod 8 = 1.</p><p class="ts-note">Read: <a href="#sched">Rounds and channels</a></p></div></article>
+<article class="q" id="q8" data-k="num" data-a="8" data-tol="0" data-u=""><div class="qh"><span class="qn">8</span><p>A communicator has 32 P2P channels on one node. What is the base channel of round 2?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono"></span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>The base is the round number with its 5 bits in reverse order. 00010 becomes 01000, which is 8.</p><p class="ts-note">Read: <a href="#sched">Rounds and channels</a></p></div></article>
+<article class="q" id="q9" data-k="num" data-a="32" data-tol="0" data-u="KiB"><div class="qh"><span class="qn">9</span><p>Our test system has at most 2 channels for each peer and the default LL threshold. What is the largest power-of-two message in KiB that uses LL?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">KiB</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>LL is permitted up to 2 channels × 16 KiB. The measured time jumped between 32 KiB and 64 KiB.</p><p class="ts-note">Read: <a href="#proto">Protocol and chunks</a></p></div></article>
+<article class="q" id="q10" data-k="mc" data-a="3"><div class="qh"><span class="qn">10</span><p>You set NCCL_P2P_LL_THRESHOLD to 256 KiB. What occurs to exchanges of 512 KiB in our test?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>They become faster</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>No change</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>They fail</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>They become approximately 2.3 times slower</span></button></div><div class="ans" hidden><b class="verdict"></b><p>They now use LL, and LL uses half of each line for flags. We measured 44.2 µs instead of 19.1 µs.</p><p class="ts-note">Read: <a href="#proto">Protocol and chunks</a></p></div></article>
+<article class="q" id="q11" data-k="num" data-a="168" data-tol="0" data-u="MiB"><div class="qh"><span class="qn">11</span><p>A GPU has 7 P2P peers with 2 channels each. Each channel to each peer costs 12 MiB. How many MiB does NCCL use for these connections?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">MiB</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>7 × 2 × 12 = 168 MiB.</p><p class="ts-note">Read: <a href="#conn">Connections and memory</a></p></div></article>
+<article class="q" id="q12" data-k="mc" data-a="2"><div class="qh"><span class="qn">12</span><p>A GPU sends to 64 network peers instead of 8. What occurs to the memory of the network buffers?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>It becomes 8 times larger</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>It becomes 64 times larger</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>It stays approximately the same</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>It moves to the NIC</span></button></div><div class="ans" hidden><b class="verdict"></b><p>All network peers of one local rank share one pool of channels × 16 steps × chunk.</p><p class="ts-note">Read: <a href="#net">The network</a></p></div></article>
+<article class="q" id="q13" data-k="mc" data-a="1"><div class="qh"><span class="qn">13</span><p>You set NCCL_RUNTIME_CONNECT=0. When do sends and receives connect to a direct peer?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>At initialization</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>At the first transfer to that peer</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>Never</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>At each call</span></button></div><div class="ans" hidden><b class="verdict"></b><p>This setting connects the collective algorithms at initialization. Point-to-point peers still connect at the first use.</p><p class="ts-note">Read: <a href="#conn">Connections and memory</a></p></div></article>
+<article class="q" id="q14" data-k="mc" data-a="0"><div class="qh"><span class="qn">14</span><p>Which pair of GPUs uses the P2P read mode by default?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>Two A100 GPUs on NVLink</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>Two H100 GPUs on NVLink</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>Any two GPUs on PCIe</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>Two B200 GPUs on NVLink</span></button></div><div class="ans" hidden><b class="verdict"></b><p>NCCL enables read mode automatically only for two GPUs with compute capability 8.0 on NVLink.</p><p class="ts-note">Read: <a href="#nvl">P2P transport</a></p></div></article>
+<article class="q" id="q15" data-k="mc" data-a="3"><div class="qh"><span class="qn">15</span><p>PyTorch 2.16. Two ranks each call isend and then irecv with a large tensor, without batch_isend_irecv. What is the risk?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>None, because PyTorch reorders them</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>Wrong data</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>A crash at initialization</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>A hang, because both sends are first on one stream</span></button></div><div class="ans" hidden><b class="verdict"></b><p>Asynchronous calls go to one internal stream in the order of the calls. Two sends first can hang above the buffer limit.</p><p class="ts-note">Read: <a href="#torch">PyTorch</a></p></div></article>
+<article class="q" id="q16" data-k="mc" data-a="2"><div class="qh"><span class="qn">16</span><p>Rank 0 uses ncclPutSignal to write into rank 1. What must rank 1 do before the data can arrive?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>Post a matching ncclRecv</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>Call ncclPutSignal too</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>Register the target memory as a window</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>Nothing at all</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The target memory must be a registered window. Rank 1 calls ncclWaitSignal only when it needs to know that the data is there.</p><p class="ts-note">Read: <a href="#rma">Put and signal</a></p></div></article>
+</section>
+
+<section id="sources">
+<div class="eyebrow"><b>22</b> · Method</div>
+<h2>Sources and method</h2>
+<div class="prose"><p>The statements in this document have three origins:</p></div>
+<ul class="plain">
+<li><b>Measured.</b> NCCL 2.32.7, built from source, with 2 to 8 ranks on one RTX 4090. Each rank is a process. <code>NCCL_MULTI_RANK_GPU_ENABLE=1</code> permits ranks on the same GPU.</li>
+<li><b>From the source.</b> The planner rules, the H100 and GB200 values, SHM, PXN, and the copy-engine mode. Our system has no NVLink, no NVSwitch, and no InfiniBand.</li>
+<li><b>From PyTorch.</b> The source of the releases 2.12 and 2.16, not a test.</li>
+</ul>
+<div class="prose"><p>Times come from CUDA events around 100 to 200 calls, after 3 calls to warm up. For time tests, the ranks ran under CUDA MPS, so that their kernels could run at the same time. A second run of the baseline agreed within 0.5% at the median size.</p></div>
+<div class="prose"><p>Tests for hangs and wrong data ran without MPS, with a limit of 12 seconds. A case that did not finish in this time is a hang. Each data check compares all bytes with a known pattern.</p></div>
+<div class="note caution"><span class="tag">Caution</span><span><b>Our P2P numbers are copies inside one GPU.</b> They show the software costs, the protocol limits, and the buffer limits. They do not show NVLink or PCIe speed. The copy-engine mode stopped under MPS, so we did not time it.</span></div>
+<ul class="plain refs">
+<li><a href="https://github.com/NVIDIA/nccl/blob/master/docs/userguide/source/usage/p2p.rst">NCCL user guide: point-to-point communication</a></li>
+<li><a href="https://github.com/NVIDIA/nccl/blob/master/docs/userguide/source/usage/groups.rst">NCCL user guide: group calls</a></li>
+<li><a href="https://github.com/NVIDIA/nccl/blob/master/docs/userguide/source/env.rst">NCCL user guide: environment variables</a></li>
+<li>NCCL source: <code>src/enqueue/enqueue.cc</code> (planner, protocol, channels), <code>src/init.cc</code> (schedule, chunk sizes), <code>src/graph/paths.cc</code> (P2P level, channels for each peer), <code>src/transport/p2p.cc</code>, <code>net.cc</code>, <code>shm.cc</code>, <code>src/device/sendrecv.h</code> (kernel), <code>src/rma/</code> (put and signal)</li>
+<li><a href="../nccl-algorithms-deep-dive/">NCCL Algorithms Deep Dive</a> and <a href="../nccl-numerics-deep-dive/">NCCL Numerics Deep Dive</a></li>
+</ul>
+</section>
+</main></div>
+<script>
+(function(){
+'use strict';
+var $=function(i){return document.getElementById(i)};
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+function out(el,items){el.innerHTML=items.map(function(o){return '<div class="o '+(o[3]||'')+'"><span class="k">'+o[0]+'</span><span class="v">'+o[1]+'</span><span class="r">'+o[2]+'</span></div>'}).join('')}
+function seg(el,opts,cur,cb){el.className='chips';opts.forEach(function(o){var b=document.createElement('button');b.type='button';b.className='chip';b.textContent=o[0];b.setAttribute('aria-pressed',String(o[1]===cur));b.onclick=function(){[].forEach.call(el.children,function(c){c.setAttribute('aria-pressed','false')});b.setAttribute('aria-pressed','true');cb(o[1])};el.appendChild(b)})}
+function bytes(b){var u=['B','KiB','MiB','GiB','TiB'],i=0;while(b>=1024&&i<4){b/=1024;i++}return (b>=100||b===Math.round(b)?Math.round(b):b.toFixed(1))+' '+u[i]}
+function sig(x){return x>=100?Math.round(x).toLocaleString('en-US'):x>=10?x.toFixed(1):x>=1?x.toFixed(2):x.toPrecision(2)}
+
+/* copy */
+document.querySelectorAll('.code .copy').forEach(function(b){b.onclick=function(){var t=b.closest('.code').querySelector('pre').textContent;navigator.clipboard.writeText(t).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1200)},function(){b.textContent='Select the text'})}});
+
+
+/* nav position */
+if('IntersectionObserver' in window){var links={};document.querySelectorAll('nav.index a').forEach(function(a){links[a.getAttribute('href').slice(1)]=a});
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){for(var k in links)links[k].classList.remove('on');links[e.target.id].classList.add('on')}})},{rootMargin:'-15% 0px -75% 0px'});
+document.querySelectorAll('main section[id]').forEach(function(s){io.observe(s)})}
+var col=['var(--s1)','var(--s2)','var(--s3)','var(--s4)'];
+var RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function ease(t){return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2}
+function pop(k){var n=0;while(k){n+=k&1;k>>=1}return n}
+
+/* player: one clock and one button for each figure */
+function player(fig,dur,draw,still){var btn=fig.querySelector('.pbtn'),on=!RM,vis=false,t=RM?still:0,last=0,raf=0;
+function label(){btn.innerHTML=on?'<span aria-hidden="true">❚❚</span> Pause':'<span aria-hidden="true">▶</span> Play'}
+function tick(n){raf=0;if(!on||!vis)return;if(last)t=(t+Math.min(n-last,100))%dur;last=n;draw(t);raf=requestAnimationFrame(tick)}
+function go(){if(on&&vis&&!raf){last=0;raf=requestAnimationFrame(tick)}}
+btn.onclick=function(){on=!on;label();go()};label();draw(t);
+if('IntersectionObserver' in window)new IntersectionObserver(function(e){vis=e[e.length-1].isIntersecting;go()},{rootMargin:'80px'}).observe(fig);else{vis=true;go()}
+return {pause:function(){if(on){on=false;label()}},set:function(x){t=x}}}
+
+function along(p,f){var L=[0],i;for(i=1;i<p.length;i++)L[i]=L[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);var d=f*L[L.length-1];for(i=1;i<p.length-1&&L[i]<d;i++);var g=L[i]-L[i-1]?(d-L[i-1])/(L[i]-L[i-1]):1;return [p[i-1][0]+(p[i][0]-p[i-1][0])*g,p[i-1][1]+(p[i][1]-p[i-1][1])*g]}
+function R(x,y,w,h,c,r){return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+(r==null?6:r)+'" class="'+c+'"/>'}
+function X(x,y,t,c,a){return '<text x="'+x+'" y="'+y+'" class="'+(c||'ti')+'"'+(a?' text-anchor="'+a+'"':'')+'>'+esc(t)+'</text>'}
+function M(x,y,t,c){return X(x,y,t,c,'middle')}
+function PL(p,c,m){return '<path d="M'+p.map(function(q){return q.join(',')}).join(' L')+'" class="'+c+'"'+(m?' marker-end="url(#'+m+')"':'')+'/>'}
+function tk(p,c,s){s=s||18;return '<rect x="'+(p[0]-s/2).toFixed(1)+'" y="'+(p[1]-s/2).toFixed(1)+'" width="'+s+'" height="'+s+'" rx="4" class="'+c+'" style="stroke:var(--ink);stroke-width:1.2"/>'}
+function cl(x){return Math.max(0,Math.min(1,x))}
+
+var QN=16;
+
+/* planner model: functions from NCCL 2.32.7 enqueue.cc, init.cc, channel.h */
+function cdiv(a,b){return Math.floor((a+b-1)/b)}
+function p2pCh(bytes,mn,mx,step,nodes){if(bytes===0)return 1;var lo=nodes>1?step/2:step/8,hi=nodes>1?step:step*32,n=Math.min(mn,cdiv(bytes,lo)),part=Math.max(lo,cdiv(bytes,n));while(part>hi&&n<=mx/2){n*=2;part=cdiv(bytes,n)}return n}
+function p2pChunk(step,ll,bytes,net){var c=step;if(net){if(!ll&&bytes<step)c/=4;else if(bytes<8*step)c/=2}return c}
+function rev(x,bits){var r=0;for(var i=0;i<bits;i++){r=(r<<1)|(x&1);x>>=1}return r}
+function plan(sy,bytes,thr,buff){var chunk=Math.min(sy.chunk,buff/8),llStep=65536,mn=sy.pp,mx=sy.pp;while(mn*sy.n>sy.ch&&mn>1)mn/=2;mn=Math.min(mn,mx);
+var nc=p2pCh(bytes,mn,mx,chunk,sy.nodes),ll=!sy.net&&bytes<=nc*thr,why;
+if(!sy.net&&ll)why='LL, because '+bytes2(bytes)+' ≤ '+nc+(nc>1?' channels':' channel')+' × '+bytes2(thr)+'.';
+if(!sy.net&&!ll&&bytes<=mx*thr){var lc=p2pCh(bytes,mn,mx,llStep,sy.nodes);ll=bytes<=lc*llStep/2;if(ll)why='LL, because the message fits in one LL step on '+lc+(lc>1?' channels.':' channel.')}
+if(ll)nc=p2pCh(bytes,mn,mx,llStep,sy.nodes);
+if(!ll)why=sy.net?'Simple, because network connections have no LL buffer.':'Simple, because '+bytes2(bytes)+' is more than the LL limit of '+bytes2(Math.max(nc,1)*thr)+'.';
+var step=ll?llStep:chunk,c=p2pChunk(step,ll,bytes,sy.net),pay=ll?c/2:c,part=Math.max(4096,Math.ceil(cdiv(bytes,nc)/4096)*4096);part=Math.min(part,bytes);
+var cap=ll?8*llStep/2:8*chunk;return {ll:ll,nc:nc,mn:mn,mx:mx,chunk:c,pay:pay,part:part,steps:Math.max(1,cdiv(part,pay)),cap:cap,fits:part<=cap,why:why}}
+function bytes2(b){var u=['B','KiB','MiB','GiB'],i=0;while(b>=1024&&i<3&&b%1024===0){b/=1024;i++}if(b>=1024&&i<3){b/=1024;i++;return b.toFixed(1)+' '+u[i]}return b+' '+u[i]}
+/* round schedule: ncclP2pSchedule in init.cc */
+function sched(G,Nn,me){var n=G*Nn,gs=Nn>1?8:G;if(G%gs!==0||G<gs){var a=gs,b=G;while(b){var t=a%b;a=b;b=t}gs=a}
+var node=Math.floor(me/G),lr=me%G,local=lr%gs,group=node*(G/gs)+Math.floor(lr/gs),nG=n/gs,p2=1;while(p2<nG)p2*=2;
+var out=[],gr=0,gd=0;do{if(gd<nG){var sg=(group+gd)%nG,rg=(group-gd+nG)%nG;for(var d=0;d<gs;d++){var sl=(local+d)%gs,rl=(local-d+gs)%gs;out.push({send:sg*gs+sl,recv:rg*gs+rl,gd:gd})}}gr++;gd=(gd+gr)&(p2-1)}while(gr!==p2);return {r:out,gs:gs}}
+function baseCh(round,gs,nodes,nch){var b=nodes>1?Math.floor(round/gs):round,bits=Math.round(Math.log2(nch));return rev(b%nch,bits)}
+if(typeof module!=='undefined')module.exports={plan:plan,sched:sched,baseCh:baseCh,p2pCh:p2pCh};
+
+function place(tip,box,e){var b=box.getBoundingClientRect(),w=tip.offsetWidth,x=e.clientX-b.left+16;if(x+w+8>b.width)x=Math.max(4,e.clientX-b.left-w-12);tip.style.left=x+'px';tip.style.top=(e.clientY-b.top+14)+'px'}
+function capf(cap){var was=-1;return function(i,t){if(i!==was){was=i;cap.innerHTML=t}}}
+function sq(x,y,c,s){s=s||14;return '<rect x="'+(x-s/2).toFixed(1)+'" y="'+(y-s/2).toFixed(1)+'" width="'+s+'" height="'+s+'" rx="3" class="'+c+'" style="stroke:var(--ink);stroke-width:1"/>'}
+
+/* figure: life of a send */
+(function(){var f=$('lifeF'),svg=f.querySelector('svg'),C=capf(f.querySelector('.acap')),T=1700,N=6,
+H=['Queue','Group end','Connect','Plan','Kernel','Done'],
+A=[['send to 1','1 MiB, queued'],['ncclGroupEnd','work starts'],['send address','first call only'],['round 1','Simple, 2 parts'],['10 send warps','512 KiB chunks'],['kernel ends','stream goes on']],
+B=[['recv from 0','1 MiB, queued'],['ncclGroupEnd','work starts'],['map buffers','first call only'],['round 1','Simple, 2 parts'],['9 recv warps','to user buffer'],['kernel ends','stream goes on']],
+K=['<b>Queue.</b> Each call adds a task to the queue for its peer. Nothing goes to the GPU yet.','<b>Group end.</b> The work of the group starts. A call outside a group ends its own group at once.','<b>Connect.</b> At the first transfer, the two ranks exchange addresses and map buffers. Both ranks must reach this step.','<b>Plan.</b> 1 MiB on our test system: Simple, two parts of 512 KiB, on the channels of round 1.','<b>Kernel.</b> Send warps write chunks into the staging buffer of the peer. Receive warps copy them out.','<b>Done.</b> The kernels end. The stream continues with the next work.'];
+function cx(i){return 42+i*124}
+player(f,T*N+1400,function(t){var s=Math.min(N-1,Math.floor(t/T)),u=cl((t-s*T)/T),h='',i;C(s,K[s]);
+h+=X(12,62,'Rank 0','tb')+X(12,78,'CPU and GPU','ts')+X(12,190,'Rank 1','tb')+X(12,206,'CPU and GPU','ts');
+for(i=0;i<N;i++){var x=cx(i)+62,w=112,c=i<s?'bx':i===s?'acc':'bx2';h+=M(x+56,28,(i+1)+'. '+H[i],'tb')+M(x+56,44,i<4?'CPU':'GPU','ts');
+h+=R(x,52,112,58,c,6)+M(x+56,76,A[i][0],'ti')+M(x+56,94,A[i][1],'ts')+R(x,170,112,58,c,6)+M(x+56,194,B[i][0],'ti')+M(x+56,212,B[i][1],'ts');
+if(i<N-1){h+=PL([[x+112,81],[x+124,81]],i<s?'e a':'lk')+PL([[x+112,199],[x+124,199]],i<s?'e a':'lk')}}
+if(s===2){var y=110+60*ease(u<.5?u*2:2-u*2);h+=PL([[cx(2)+118,112],[cx(2)+118,168]],'e a')+sq(cx(2)+118,y,'full2',12)+X(cx(2)+62,250,'addresses go both ways','ts')}
+if(s===4){[0,1].forEach(function(k){var x=cx(4)+80+k*36,y=112+56*ease(cl(u*1.4-k*.25));h+=PL([[x,112],[x,168]],'lk')+sq(x,y,k?'w2':'w1',14)});h+=X(cx(4)+62,250,'one part on each channel','ts')}
+h+=X(12,286,'Rank 0 sends 1 MiB to rank 1. The plan values are from NCCL 2.32.7 on our test system.','ts');svg.innerHTML=h},T*4.6)})();
+
+/* figure: matching by round and epoch */
+(function(){var f=$('matchF'),svg=f.querySelector('svg'),C=capf(f.querySelector('.acap')),T=1900,
+Qs=[['send to 1',['A 1 MiB','B 4 KiB']],['send to 2',['C 64 KiB']],['recv from 3',['D 64 KiB']],['recv from 1',['E 1 MiB']]],
+/* rank 0 with 4 ranks: round 1 send 1 recv 3, round 2 send 2 recv 2, round 3 send 3 recv 1 */
+S=[{e:1,r:1,take:[[0,0],[2,0]],lab:'A + D'},{e:1,r:2,take:[[1,0]],lab:'C'},{e:1,r:3,take:[[3,0]],lab:'E'},{e:2,r:1,take:[[0,1]],lab:'B'}],
+K=['<b>Epoch 1, round 1.</b> Rank 0 sends to 1 and receives from 3. The first task of each queue becomes one work item.','<b>Epoch 1, round 2.</b> Send to 2. Nothing comes from rank 2, so the item has only a send.','<b>Epoch 1, round 3.</b> Receive from 1. The send to 3 queue is empty.','<b>Epoch 2, round 1.</b> B is second in its queue, so it waits for the next epoch. It stays after A.'];
+player(f,T*5,function(t){var s=Math.min(4,Math.floor(t/T)),u=cl((t-s*T)/(T*.7)),h='',i,j;if(s<4)C(s,K[s]);else C(4,'<b>Result.</b> The two sends to rank 1 run in program order. The other peers progress at the same time.');
+h+=X(16,26,'Queues on rank 0','tb')+X(470,26,'Round for rank 0 (4 ranks)','tb')+X(470,176,'Plan','tb');
+var done={};for(i=0;i<Math.min(s,4);i++)S[i].take.forEach(function(q){done[q[0]+','+q[1]]=1});
+Qs.forEach(function(q,a){var y=48+a*62;h+=X(16,y+24,q[0],'ti');q[1].forEach(function(n,b){var x=118+b*112,k=a+','+b,mv=s<4&&S[s].take.some(function(z){return z[0]===a&&z[1]===b});
+var cls=a<2?'w1':'w2';if(done[k])h+=R(x,y+6,100,30,'gone',5);else if(!mv)h+=R(x,y+6,100,30,cls,5)+M(x+50,y+26,n,'ti')});
+h+=PL([[110,y+44],[350,y+44]],'rule')});
+[[1,'send 1, recv 3'],[2,'send 2, recv 2'],[3,'send 3, recv 1']].forEach(function(r,k){var on=s<4&&S[s].r===r[0],x=470+k*124;h+=R(x,40,112,46,on?'acc':'bx2',6)+M(x+56,60,'round '+r[0],'tb')+M(x+56,77,r[1],'ts')});
+h+=X(470,108,s<4?'epoch '+S[s].e:'all tasks planned','ti');
+for(i=0;i<Math.min(s,4);i++){var e=S[i].e,x=470+(e===1?i*124:0),y=e===1?190:258;h+=R(x,y,112,40,'full2',6)+M(x+56,y+25,'item '+S[i].lab,'ti')}
+h+=X(470,252,'epoch 2','ts');
+if(s<4){S[s].take.forEach(function(q){var x0=168+q[1]*112,y0=48+q[0]*62+21,e=S[s].e,x1=470+(e===1?s*124:0)+56,y1=e===1?210:278,p=along([[x0,y0],[x1,y1]],ease(u));h+=R(p[0]-50,p[1]-15,100,30,q[0]<2?'w1':'w2',5).replace('/>',' style="stroke:var(--ink);stroke-width:1.3"/>')+M(p[0],p[1]+5,Qs[q[0]][1][q[1]],'ti')})}
+h+=X(16,312,'Self (round 0) has no tasks here. Each epoch takes at most one task from each queue.','ts');svg.innerHTML=h},T*4.5)})();
+
+/* figure: deadlock with two sends first */
+(function(){var f=$('dlF'),svg=f.querySelector('svg'),C=capf(f.querySelector('.acap')),D=7600;
+player(f,D*2,function(t){var big=t>=D,v=t%D,u=cl(v/(D-1800)),need=big?12:6,slots=need,fill,h='',r,k;
+var fillT=cl(u/.55),drain=cl((u-.6)/.4);fill=Math.min(8,Math.round(slots*fillT));var full=slots>8&&fillT>=1;
+if(!big)C(fillT<1?0:drain<1?1:2,['<b>6 MiB, both send first.</b> Each send writes 3 MiB into each channel of the peer.','<b>All data is in the staging buffers.</b> The send kernels end, and the receive kernels can start.','<b>Both exchanges complete.</b> The wrong order worked, because the message was small.'][fillT<1?0:drain<1?1:2]);
+else C(full?4:3,['','','','<b>12 MiB, both send first.</b> Each channel needs 12 chunks, but it has only 8.','<b>Deadlock.</b> Both buffers are full. Each send waits for a receive that is behind it in the stream.'][full?4:3]);
+for(r=0;r<2;r++){var y=r?236:30,peer=r?0:1;h+=X(14,y+16,'Rank '+r,'tb');
+var sDone=!big&&fillT>=1,rRun=!big&&fillT>=1,rDone=!big&&drain>=1;
+h+=R(110,y,170,40,sDone?'bx':'acc',6)+M(195,y+18,'send '+need+' MiB to '+peer,'ti')+M(195,y+33,sDone?'done':full?'waits':'running','ts');
+h+=R(292,y,170,40,rDone?'bx':rRun?'acc':'bx2',6)+M(377,y+18,'recv '+need+' MiB from '+peer,'ti')+M(377,y+33,rDone?'done':rRun?'running':'in the stream','ts');
+var by=r?186:110;h+=X(500,by-8,'staging buffer on rank '+peer+', from rank '+r,'ts');
+for(k=0;k<2;k++)for(var j=0;j<8;j++){var on=j<fill&&!(rRun&&j<Math.round(slots*drain*(8/slots))),x=500+j*42,yy=by+k*24;h+=R(x,yy,36,18,on?(r?'w2':'w1'):'cell',3)}
+h+=X(834,by+13,'ch 0','ts')+X(834,by+37,'ch 1','ts')}
+h+=PL([[195,70],[195,120],[494,120]],'lk')+PL([[195,236],[195,196],[494,196]],'lk');
+h+=X(14,302,(big?'12':'6')+' MiB message: '+(need/2)+' MiB, or '+need+' chunks of 512 KiB, for each channel. Capacity: 8 chunks for each channel.','ts');
+h+=X(14,322,big?'Fix: put the send and the receive in one group, or let one rank receive first.':'This works only below the limit. Do not rely on it.','tb');svg.innerHTML=h},D*1.7)})();
+
+/* figure: count mismatch */
+(function(){var f=$('cntF'),svg=f.querySelector('svg'),C=capf(f.querySelector('.acap')),D=8000,x0=140,W=620;
+function bx(b){return x0+b/1048576*W}
+player(f,D,function(t){var u=cl(t/(D-1500)),s=u<.25?0:u<.6?1:2,e=ease(cl((u-.25)/.35)),h='';
+C(s,['<b>Two plans.</b> The sender divides 1 MiB into two parts. The receiver divides 512 KiB into two parts.','<b>Each channel moves its part.</b> Channel 0 sends bytes 0 to 256 KiB to the correct place. Channel 1 starts at 512 KiB.','<b>Result.</b> Half of the received bytes are from the wrong offset. NCCL reports no error.'][s]);
+h+=X(14,58,'Sender','tb')+X(14,74,'count 1 MiB','ts')+X(14,198,'Receiver','tb')+X(14,214,'count 512 KiB','ts');
+h+=R(bx(0),40,bx(524288)-bx(0)-2,40,'w1',4)+M(bx(262144),65,'channel 0: 0 – 512 KiB','ti')+R(bx(524288),40,bx(1048576)-bx(524288),40,'w2',4)+M(bx(786432),65,'channel 1: 512 KiB – 1 MiB','ti');
+var c1=s===2?'bd':'w2',c0=s===2?'gd':'w1';h+=R(bx(0),180,bx(262144)-bx(0)-2,40,s?c0:'w1',4)+M(bx(131072),199,'ch 0: 0 – 256 KiB','ti')+(s===2?M(bx(131072),213,'correct','ts'):'');
+h+=R(bx(262144),180,bx(524288)-bx(262144),40,s?c1:'w2',4)+M(bx(393216),199,'ch 1: 256 – 512 KiB','ti')+(s===2?M(bx(393216),213,'bytes from 512 KiB','ts'):'');
+if(s>=1){h+=PL([[bx(131072),82],[bx(131072),178]],'e a')+PL([[bx(655360),82],[bx(393216),178]],'e a');
+if(s===1){var p=along([[bx(131072),82],[bx(131072),178]],e),q=along([[bx(655360),82],[bx(393216),178]],e);h+=sq(p[0],p[1],'w1',14)+sq(q[0],q[1],'w2',14)}}
+h+=X(14,256,'Measured: 262,144 of 524,288 received bytes were wrong. The next exchange on the same connection worked.','ts');svg.innerHTML=h},D-900)})();
+
+/* round schedule explorer */
+(function(){var G=8,Nn=1,me=0,sl=$('sR');
+function go(){var n=G*Nn;sl.max=n-1;if(me>n-1)me=n-1;sl.value=me;$('sRv').textContent='rank '+me+' (node '+Math.floor(me/G)+')';
+var sc=sched(G,Nn,me),nch=Nn>1?16:32,h='',show=Math.min(sc.r.length,32),cols=8,i;
+for(i=0;i<show;i++){var r=sc.r[i],x=12+(i%cols)*106,y=12+Math.floor(i/cols)*60,same=Math.floor(r.send/G)===Math.floor(me/G);
+h+=R(x,y,98,52,r.send===me?'bx2':same?'bx':'cpb',6)+X(x+8,y+16,'round '+i,'tb')+X(x+8,y+31,'→ '+r.send+'   ← '+r.recv,'ti')+X(x+8,y+45,'base ch '+baseCh(i,sc.gs,Nn,nch),'ts')}
+$('sM').setAttribute('viewBox','0 0 860 '+(16+Math.ceil(show/cols)*60));$('sM').innerHTML=h;
+var net=sc.r.filter(function(r){return Math.floor(r.send/G)!==Math.floor(me/G)}).length;
+$('sO').innerHTML='<div><b>'+n+' rounds.</b> '+(sc.r.length>show?'The first 32 are shown. ':'')+'Round 0 is the copy to the rank itself. '+(Nn>1?net+' rounds go to other nodes. Blue cells are network peers. The channel numbers assume 16 P2P channels.':'All peers are on the same node. The channel numbers assume 32 P2P channels.')+'</div>'}
+seg($('sG'),[['2',2],['4',4],['8',8]],G,function(v){G=v;go()});seg($('sN'),[['1',1],['2',2],['4',4],['16',16]],Nn,function(v){Nn=v;go()});sl.oninput=function(){me=+sl.value;go()};go()})();
+
+/* latency chart */
+(function(){var svg=$('latS'),tip=$('latT'),box=$('latV'),SZ=[],i;for(i=3;i<=20;i++)SZ.push(Math.pow(2,i));
+var D={"d":[5.67,5.61,5.63,5.75,5.67,5.64,5.68,5.72,5.79,6.06,6.5,6.6,7.54,12.67,14.49,14.93,19.1,31.68],"l0":[10.51,10.14,10.14,10.17,10.15,10.18,10.17,10.37,10.33,10.3,10.48,10.7,11.27,13.38,14.53,14.83,19.08,30.1],"l2":[5.67,5.63,5.63,5.67,5.67,5.64,5.68,5.73,5.8,6.06,6.52,6.71,7.57,9.53,14.04,23.24,44.18,32.78],"c1":[5.69,5.64,5.64,5.66,5.68,5.66,5.72,5.75,5.84,6.09,6.56,7.57,11.45,12.59,14.71,18.76,26.92,44.61]};
+var L=[['Default: LL to 16 KiB for each channel','d','var(--s1)','default'],['No LL: NCCL_P2P_LL_THRESHOLD=0','l0','var(--s2)','no LL'],['LL to 256 KiB for each channel','l2','var(--s3)','LL 256 KiB'],['One channel: NCCL_MAX_P2P_NCHANNELS=1','c1','var(--s4)','1 channel']],x0=66,x1=730,y0=16,y1=306,Y=50;
+function x(k){return x0+k/17*(x1-x0)}function y(v){return y1-v/Y*(y1-y0)}var h='';
+[0,10,20,30,40,50].forEach(function(v){h+='<line x1="'+x0+'" x2="'+x1+'" y1="'+y(v)+'" y2="'+y(v)+'" class="grid"/>'+X(x0-8,y(v)+4,v+' µs','','end')});
+SZ.forEach(function(s,k){if(k%2===1||k===17)h+=M(x(k),y1+20,bytes(s))});h+=M((x0+x1)/2,y1+44,'Message size, in each direction');
+var ends=L.map(function(g){return {g:g,y:y(D[g[1]][17])}}).sort(function(a,b){return a.y-b.y});for(i=1;i<ends.length;i++)if(ends[i].y-ends[i-1].y<15)ends[i].y=ends[i-1].y+15;
+L.forEach(function(g){h+='<path d="M'+D[g[1]].map(function(v,k){return x(k).toFixed(1)+','+y(v).toFixed(1)}).join(' L')+'" fill="none" style="stroke:'+g[2]+';stroke-width:2;stroke-linejoin:round"/>'});
+ends.forEach(function(e){h+=X(x1+9,e.y+4,e.g[3],'dl')});
+h+='<line id="latX" y1="'+y0+'" y2="'+y1+'" class="cross" style="display:none"/><g id="latP"></g><rect x="'+x0+'" y="'+y0+'" width="'+(x1-x0)+'" height="'+(y1-y0)+'" fill="transparent" id="latH"/>';svg.innerHTML=h;
+$('latL').innerHTML=L.map(function(g){return '<span><i style="border-color:'+g[2]+'"></i>'+g[0]+'</span>'}).join('');
+$('latD').innerHTML='<table><thead><tr><th>Size</th>'+L.map(function(g){return '<th>'+g[3]+'</th>'}).join('')+'</tr></thead><tbody>'+SZ.map(function(s,k){return '<tr><td>'+bytes(s)+'</td>'+L.map(function(g){return '<td>'+D[g[1]][k].toFixed(2)+' µs</td>'}).join('')+'</tr>'}).join('')+'</tbody></table>';
+$('latH').onpointermove=function(e){var r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*860/r.width,k=Math.max(0,Math.min(17,Math.round((px-x0)/(x1-x0)*17))),q=$('latX');q.style.display='';q.setAttribute('x1',x(k));q.setAttribute('x2',x(k));
+$('latP').innerHTML=L.map(function(g){return '<circle cx="'+x(k)+'" cy="'+y(D[g[1]][k])+'" r="4.5" style="fill:'+g[2]+';stroke:var(--paper);stroke-width:2"/>'}).join('');
+tip.style.display='block';tip.innerHTML='<div><b>'+bytes(SZ[k])+'</b></div>'+L.map(function(g){return '<div><span><i style="border-color:'+g[2]+'"></i>'+g[3]+'</span><b>'+D[g[1]][k].toFixed(2)+' µs</b></div>'}).join('');place(tip,box,e)};
+$('latH').onpointerleave=function(){tip.style.display='none';$('latX').style.display='none';$('latP').innerHTML=''}})();
+
+/* plan explorer */
+(function(){var P=[['Test: 2 ranks, one RTX 4090',{n:2,nodes:1,ch:64,pp:2,chunk:524288,net:false,m:1}],['HGX H100, 8 GPUs',{n:8,nodes:1,ch:32,pp:32,chunk:524288,net:false}],['H100, 16 nodes, peer on same node',{n:128,nodes:16,ch:16,pp:1,chunk:131072,net:false}],['H100, 16 nodes, network peer',{n:128,nodes:16,ch:16,pp:1,chunk:131072,net:true}],['GB200 NVL72, 72 GPUs',{n:72,nodes:1,ch:32,pp:32,chunk:524288,net:false}]],
+sy=P[0][1],thr=16384,buff=4194304,sl=$('pS');
+function go(){var b=Math.pow(2,+sl.value);$('pSv').textContent=bytes(b);var p=plan(sy,b,thr,buff),base=rev(1%sy.ch,Math.round(Math.log2(sy.ch))),h='',i,n=p.nc,w=820/n;
+for(i=0;i<n&&i<32;i++){var x=20+i*w,c=['w1','w2','w3','w4'][i%4];h+=R(x.toFixed(1),24,Math.max(1,w-2).toFixed(1),44,c,4);if(w>44)h+=M(x+w/2,50,'ch '+((base+i)&(sy.ch-1)),'ts')}
+h+=X(20,90,n+(n>1?' parts of ':' part of ')+bytes(p.part)+(n>16?'. Round 1 starts at channel '+base+'.':'. Channel numbers are for round 1.'),'ts');$('pM').innerHTML=h;
+out($('pO'),[['Protocol',p.ll?'LL':'Simple',p.ll?'flags in each 8-byte store':'chunks and one counter'],['Channels',String(n),p.mn===p.mx?'fixed for this peer':'between '+p.mn+' and '+p.mx+' for this peer'],['Chunk',bytes(p.chunk),p.ll?'half of it is data':'one step'],['Steps for each channel',p.steps.toLocaleString('en-US'),'chunks in one part'],['Unmatched send',sy.net?'unknown':p.fits?'completes':'hangs',sy.net?'depends on the network buffers':'capacity '+bytes(p.cap)+' for each channel',sy.net?'':p.fits?'':'bad']]);
+$('pW').innerHTML='<div>'+p.why+'</div><div class="ts-note">'+(sy.m?'This preset agrees with our measurements.':'Calculated with the NCCL functions. Not measured.')+'</div>'}
+seg($('pP'),P.map(function(q){return [q[0],q[1]]}),sy,function(v){sy=v;go()});seg($('pL'),[['16 KiB (default)',16384],['0',0],['256 KiB',262144]],thr,function(v){thr=v;go()});seg($('pB'),[['4 MiB (default)',4194304],['1 MiB',1048576]],buff,function(v){buff=v;go()});sl.oninput=go;go()})();
+
+/* figure: warps in one block */
+(function(){var f=$('warpF'),svg=f.querySelector('svg'),C=capf(f.querySelector('.acap')),T=2600,K=[1,2,4,8];
+function split(n){var w=Math.floor(20/n),r=w<=4?Math.floor(w/2):Math.floor((w-1)/2),s=w<=4?r:r+1;return {w:w,r:r,s:s}}
+player(f,T*4,function(t){var k=Math.floor(t/T)%4,n=K[k],p=split(n),h='',i,wi;C(k,'<b>'+n+' work item'+(n>1?'s':'')+'.</b> Each item gets '+p.w+' warps: '+p.s+' send and '+p.r+' receive. '+(20-n*(p.s+p.r))+' warps are unused.');
+h+=X(14,30,'One block = 20 warps = 640 threads','tb');
+for(i=0;i<20;i++){wi=Math.floor(i/p.w);var x=14+i*41.5,inItem=wi<n&&(i-wi*p.w)<p.s+p.r,isS=inItem&&(i-wi*p.w)<p.s,c=inItem?['w1','w2','w3','w4'][wi%4]:'gone';
+h+=R(x.toFixed(1),56,36,60,c,5)+(inItem?M(x+18,91,isS?'S':'R','tb'):M(x+18,91,'—','ts'))}
+for(i=0;i<n;i++){var a=14+i*p.w*41.5,b=a+(p.s+p.r)*41.5-6;h+=PL([[a,128],[b,128]],'e')+M((a+b)/2,146,'peer '+(i+1),'ts')}
+h+=X(14,186,'S = send warp. R = receive warp. An item with only a send gives all its warps to the send.','ts');
+h+=X(14,212,'More items in one channel: more peers progress at the same time, but each peer gets fewer warps.','ts');svg.innerHTML=h},T*3.5)})();
+
+/* figure: four paths in the P2P transport */
+(function(){var f=$('pathF'),svg=f.querySelector('svg'),C=capf(f.querySelector('.acap')),T=3600,
+Mo=[['Write mode (default)',[['u0','s1','sender SMs, over NVLink'],['s1','u1','receiver SMs, local']],'2 copies: one over the link, one local on the receiver'],
+['Read mode (A100 default)',[['u0','s0','sender SMs, local'],['s0','u1','receiver SMs, over NVLink']],'2 copies: one local on the sender, one over the link'],
+['Registered buffer',[['u0','u1','sender SMs, over NVLink, into the user buffer']],'1 copy, no staging buffer'],
+['Copy engine mode',[['u0','s0','sender SMs, local'],['s0','s1','copy engine, started by a CPU thread'],['s1','u1','receiver SMs, local']],'3 copies, and a CPU step for each chunk']],
+P={u0:[120,150],s0:[300,150],s1:[560,150],u1:[740,150]};
+player(f,T*4,function(t){var m=Math.floor(t/T)%4,u=cl((t%T)/(T*.8)),o=Mo[m],h='',n=o[1].length,j=Math.min(n-1,Math.floor(u*n)),e=ease(cl(u*n-j));C(m,'<b>'+o[0]+'.</b> '+o[2]+'.');
+h+=R(40,70,340,140,'frame',10)+X(56,94,'GPU 0, sender','tb')+R(480,70,340,140,'frame',10)+X(496,94,'GPU 1, receiver','tb');
+h+=PL([[380,140],[480,140]],'e')+M(430,130,'NVLink','ts');
+var used={};o[1].forEach(function(z){used[z[0]]=1;used[z[1]]=1});
+[['u0','user buffer'],['s0','staging'],['s1','staging'],['u1','user buffer']].forEach(function(b){var p=P[b[0]],on=used[b[0]];h+=R(p[0]-62,p[1]-22,124,44,on?(b[0][0]==='u'?'bx':'acc'):'gone',6)+M(p[0],p[1]+5,on?b[1]:'not used',on?'ti':'ts')});
+if(m===3)h+=R(370,8,120,36,'hst',6)+M(430,31,'CPU thread','ti')+PL([[430,44],[430,105]],'e dash');
+o[1].forEach(function(z,k){var a=P[z[0]],b=P[z[1]],yy=a[1]+(k%2?40:-40);h+=PL([[a[0],a[1]-22],[a[0],yy],[b[0],yy],[b[0],b[1]-22]].map(function(q,i){return i===0||i===3?q:q}),k<=j?'e a':'lk');h+=M((a[0]+b[0])/2,yy+(k%2?14:-6),z[2],'ts')});
+var z=o[1][j],a=P[z[0]],b=P[z[1]],yy=a[1]+(j%2?40:-40),q=along([[a[0],a[1]-22],[a[0],yy],[b[0],yy],[b[0],b[1]-22]],e);h+=sq(q[0],q[1],'w1',16);
+h+=X(40,238,'NVLink carries each byte one time in all four modes.','ts');svg.innerHTML=h},T*0.9)})();
+
+/* bandwidth chart */
+(function(){var svg=$('bwS'),tip=$('bwT'),box=$('bwV'),SZ=[],i;for(i=3;i<=28;i++)SZ.push(Math.pow(2,i));
+var D={"u":[0.0,0.0,0.01,0.01,0.02,0.05,0.1,0.19,0.39,0.77,1.45,2.83,5.15,6.39,10.54,22.62,38.07,54.93,72.19,76.47,84.96,87.76,84.98,81.61,86.12,87.73],"b":[0.0,0.0,0.01,0.01,0.02,0.05,0.09,0.18,0.35,0.68,1.26,2.48,4.35,5.17,9.05,17.56,27.45,33.1,39.0,51.94,53.76,51.03,52.33,53.36,53.49,53.9],"n":[0.0,0.0,0.0,0.0,0.01,0.01,0.02,0.05,0.09,0.16,0.34,0.61,1.05,1.49,1.98,2.34,2.56,3.08,3.41,3.74,4.05,4.2,4.22,4.23,4.13,3.81]};
+var E={u:[5.28,5.32,5.23,5.27,5.26,5.24,5.26,5.28,5.31,5.35,5.66,5.79,6.36,10.26,12.44,11.59,13.77,19.09],b:[5.67],n:[21.44]};
+var L=[['P2P, one direction','u','var(--s1)','P2P, one way'],['P2P, both directions at the same time','b','var(--s2)','P2P, both ways'],['Sockets on one computer, both directions','n','var(--s3)','sockets']],x0=66,x1=730,y0=16,y1=306;
+function x(k){return x0+k/25*(x1-x0)}function y(v){v=Math.max(v,.003);return y1-(Math.log10(v)+2.5)/4.5*(y1-y0)}function gb(v){return v<.01?'< 0.01':v<1?v.toFixed(2):v.toFixed(1)}var h='';
+[.01,.1,1,10,100].forEach(function(v){h+='<line x1="'+x0+'" x2="'+x1+'" y1="'+y(v)+'" y2="'+y(v)+'" class="grid"/>'+X(x0-8,y(v)+4,v+'','','end')});h+=X(x0-8,10,'GB/s','ts','end');
+SZ.forEach(function(s,k){if(k%3===1)h+=M(x(k),y1+20,bytes(s))});h+=M((x0+x1)/2,y1+44,'Message size, in each direction');
+L.forEach(function(g){var pts=D[g[1]].map(function(v,k){return [k,v]}).filter(function(q){return q[1]>=.01});h+='<path d="M'+pts.map(function(q){return x(q[0]).toFixed(1)+','+y(q[1]).toFixed(1)}).join(' L')+'" fill="none" style="stroke:'+g[2]+';stroke-width:2;stroke-linejoin:round"/>'+X(x1+9,y(D[g[1]][25])+4,g[3],'dl')});
+h+='<line id="bwX" y1="'+y0+'" y2="'+y1+'" class="cross" style="display:none"/><g id="bwP"></g><rect x="'+x0+'" y="'+y0+'" width="'+(x1-x0)+'" height="'+(y1-y0)+'" fill="transparent" id="bwH"/>';svg.innerHTML=h;
+$('bwL').innerHTML=L.map(function(g){return '<span><i style="border-color:'+g[2]+'"></i>'+g[0]+'</span>'}).join('');
+$('bwD').innerHTML='<table><thead><tr><th>Size</th>'+L.map(function(g){return '<th>'+g[3]+', GB/s</th>'}).join('')+'</tr></thead><tbody>'+SZ.map(function(s,k){return '<tr><td>'+bytes(s)+'</td>'+L.map(function(g){return '<td>'+gb(D[g[1]][k])+'</td>'}).join('')+'</tr>'}).join('')+'</tbody></table>';
+$('bwH').onpointermove=function(e){var r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*860/r.width,k=Math.max(0,Math.min(25,Math.round((px-x0)/(x1-x0)*25))),q=$('bwX');q.style.display='';q.setAttribute('x1',x(k));q.setAttribute('x2',x(k));
+$('bwP').innerHTML=L.map(function(g){var v=D[g[1]][k];return v>=.01?'<circle cx="'+x(k)+'" cy="'+y(v)+'" r="4.5" style="fill:'+g[2]+';stroke:var(--paper);stroke-width:2"/>':''}).join('');
+tip.style.display='block';tip.innerHTML='<div><b>'+bytes(SZ[k])+'</b></div>'+L.map(function(g){return '<div><span><i style="border-color:'+g[2]+'"></i>'+g[3]+'</span><b>'+gb(D[g[1]][k])+' GB/s</b></div>'}).join('');place(tip,box,e)};
+$('bwH').onpointerleave=function(){tip.style.display='none';$('bwX').style.display='none';$('bwP').innerHTML=''}})();
+
+/* figure: network path */
+(function(){var f=$('netF'),svg=f.querySelector('svg'),C=capf(f.querySelector('.acap')),D=7000,
+S=[[60,150],[200,150],[200,60],[330,60],[430,60],[530,60],[660,60],[660,150],[800,150]],
+K=['<b>The kernel writes a chunk</b> into the shared buffer of its GPU and increases a counter.','<b>The proxy thread sees the counter</b> and posts a network send to the NIC. The data does not go through the CPU.','<b>The NIC sends the chunk.</b> With GPUDirect RDMA, it reads the GPU memory directly.','<b>The receiver NIC writes the chunk</b> into the shared buffer. The receiver proxy then tells the receive kernel.','<b>The receive kernel copies the chunk</b> to the user buffer and frees the slot.'];
+player(f,D,function(t){var u=cl(t/(D-1200)),h='',s=Math.min(4,Math.floor(u*5));C(s,K[s]);
+h+=R(20,30,360,210,'frame',10)+X(34,54,'Node 0','tb')+R(480,30,360,210,'frame',10)+X(494,54,'Node 1','tb');
+h+=R(28,170,80,44,'bx',6)+M(68,190,'kernel','ti')+M(68,205,'GPU 0','ts')+R(140,170,120,44,'acc',6)+M(200,190,'shared buffer','ti')+M(200,205,'all net peers','ts');
+h+=R(150,70,100,40,'hst',6)+M(200,94,'proxy, CPU','ti')+R(290,70,80,40,'cpb',6)+M(330,94,'NIC','ti')+PL([[250,90],[290,90]],'e dash')+PL([[200,110],[200,170]],'e dash')+X(206,144,'counter','ts');
+h+=PL([[370,90],[490,90]],'e')+M(430,80,'network','ts');
+h+=R(490,70,80,40,'cpb',6)+M(530,94,'NIC','ti')+R(610,70,100,40,'hst',6)+M(660,94,'proxy, CPU','ti')+PL([[570,90],[610,90]],'e dash')+PL([[660,110],[660,170]],'e dash')+X(666,144,'counter','ts');
+h+=R(600,170,120,44,'acc',6)+M(660,190,'shared buffer','ti')+M(660,205,'all net peers','ts')+R(752,170,80,44,'bx',6)+M(792,190,'kernel','ti')+M(792,205,'GPU 1','ts');
+h+=PL([[108,192],[140,192]],'lk')+PL([[720,192],[752,192]],'lk')+PL([[260,192],[330,192],[330,110]],'lk')+PL([[530,110],[530,192],[600,192]],'lk');
+['w1','w2','w3'].forEach(function(c,k){var v=cl(u*1.15-k*.08),p=along([[68,192],[200,192],[330,192],[330,90],[530,90],[530,192],[660,192],[792,192]],ease(v));h+=sq(p[0],p[1]-(k-1)*6,c,13)});
+h+=X(20,264,'Dashed lines: control only. The proxy posts the work, and the NIC moves the data.','ts');svg.innerHTML=h},D-1500)})();
+
+/* connection memory calculator */
+(function(){var pe=7,ch=2,buff=4194304,sl=$('mP');
+function al(v){return Math.ceil(v/2097152)*2097152}
+function go(){$('mPv').textContent=pe+(pe>1?' peers':' peer');var one=al(524288+4915200+buff+4096)+2097152,tot=pe*ch*one,G=80e9,w=Math.min(800,tot/G*800);
+$('mM').innerHTML=R(30,24,800,36,'bx2',6)+R(30,24,Math.max(2,w).toFixed(1),36,tot>8e9?'bd':'acc',6)+X(30,84,bytes(tot)+' of 80 GB GPU memory ('+(tot/G*100).toFixed(1)+'%)','tb')+X(830,84,'80 GB','ts','end');
+$('mO').innerHTML='<div><b>'+bytes(one)+' for each channel and peer.</b> '+pe+' × '+ch+' × '+bytes(one)+' = '+bytes(tot)+'.</div><div class="ts-note">'+(pe===1&&ch===2&&buff===4194304?'We measured 24 MiB for this case.':'Our measurement: 24 MiB for each peer with 2 channels and 4 MiB buffers.')+'</div>'}
+seg($('mC'),[['1',1],['2',2],['4',4],['8',8],['16',16],['32',32]],ch,function(v){ch=v;go()});seg($('mB'),[['4 MiB (default)',4194304],['1 MiB',1048576]],buff,function(v){buff=v;go()});sl.oninput=function(){pe=+sl.value;go()};go()})();
+
+/* figure: two-sided against one-sided */
+(function(){var f=$('putF'),svg=f.querySelector('svg'),C=capf(f.querySelector('.acap')),D=7000;
+player(f,D,function(t){var u=cl(t/(D-1300)),h='',k;C(u<.5?0:1,['<b>Two-sided.</b> Both ranks call. The data goes through the staging buffer, and SMs on both GPUs copy it.','<b>One-sided.</b> Only rank 0 calls. A copy engine writes into the window of rank 1, and then increments a signal.'][u<.5?0:1]);
+function lane(y,t1,t2){h+=X(14,y-26,t1,'tb')+X(14,y-10,t2,'ts')}
+lane(56,'Send and receive','both ranks call');lane(176,'Put and signal','only rank 0 calls');
+h+=R(150,34,120,44,'bx',6)+M(210,61,'user buffer 0','ti')+R(400,34,120,44,'acc',6)+M(460,61,'staging on 1','ti')+R(650,34,120,44,'bx',6)+M(710,61,'user buffer 1','ti');
+h+=PL([[270,56],[400,56]],'e')+M(335,48,'SM copy','ts')+PL([[520,56],[650,56]],'e')+M(585,48,'SM copy','ts');
+h+=R(150,154,120,44,'bx',6)+M(210,181,'user buffer 0','ti')+R(650,154,120,44,'acc',6)+M(710,181,'window on 1','ti')+R(650,222,120,36,'dst',6)+M(710,245,'signal +1','ti');
+h+=PL([[270,176],[650,176]],'e')+M(460,168,'copy engine, no SMs','ts')+PL([[710,198],[710,222]],'e');
+var a=ease(cl(u/.45));if(u<.5){var p=a<.5?along([[270,56],[400,56]],a*2):along([[520,56],[650,56]],a*2-1);h+=sq(p[0],p[1],'w1',14)}
+else{var b=ease(cl((u-.5)/.4)),q=along([[270,176],[650,176]],Math.min(1,b*1.25));h+=sq(q[0],q[1],'w2',14);if(b>.85)h+=M(800,245,'arrived','tb')}svg.innerHTML=h},D-1400)})();
+
+/* put against send/recv chart */
+(function(){var svg=$('putS'),tip=$('putT'),box=$('putV'),D=[['8 B',11.0,12.17],['64 KiB',11.29,23.74],['1 MiB',12.21,39.48],['16 MiB',28.61,319.66],['64 MiB',329.56,1232.49]],
+S=[['ncclPutSignal and ncclWaitSignal','var(--s1)',1,'put'],['ncclSend and ncclRecv','var(--s2)',2,'send/recv']],x0=110,x1=780,h='',rh=50;
+function x(v){return x0+(Math.log10(v)-0)/(Math.log10(2000))*(x1-x0)}
+[1,10,100,1000].forEach(function(v){h+='<line x1="'+x(v)+'" x2="'+x(v)+'" y1="8" y2="'+(10+D.length*rh)+'" class="grid"/>'+M(x(v),28+D.length*rh,v.toLocaleString('en-US')+' µs')});
+D.forEach(function(d,i){var y=12+i*rh;h+=X(x0-12,y+24,d[0],'','end');S.forEach(function(s,k){var yy=y+k*20,w=x(d[s[2]])-x0;h+='<path d="M'+x0+','+yy+' h'+(w-4).toFixed(1)+' q4,0 4,4 v8 q0,4 -4,4 h-'+(w-4).toFixed(1)+' z" style="fill:'+s[1]+'"/>'+X(x(d[s[2]])+8,yy+13,d[s[2]].toFixed(1),'dl')});h+='<rect x="0" y="'+y+'" width="860" height="'+rh+'" fill="transparent" data-i="'+i+'"/>'});
+svg.innerHTML=h;$('putL').innerHTML=S.map(function(s){return '<span><i style="border-color:'+s[1]+'"></i>'+s[0]+'</span>'}).join('');
+$('putD').innerHTML='<table><thead><tr><th>Size</th><th>put, µs</th><th>send/recv, µs</th></tr></thead><tbody>'+D.map(function(d){return '<tr><td>'+d[0]+'</td><td>'+d[1]+'</td><td>'+d[2]+'</td></tr>'}).join('')+'</tbody></table>';
+svg.onpointermove=function(e){var i=e.target.dataset&&e.target.dataset.i;if(i==null){tip.style.display='none';return}var d=D[i];tip.style.display='block';tip.innerHTML='<div><b>'+d[0]+'</b></div>'+S.map(function(s){return '<div><span><i style="border-color:'+s[1]+'"></i>'+s[3]+'</span><b>'+d[s[2]]+' µs</b></div>'}).join('')+(i==3?'<p style="margin:4px 0 0">The put data stays in L2.</p>':'');place(tip,box,e)};svg.onpointerleave=function(){tip.style.display='none'}})();
+
+/* puzzles */
+(function(){var K='nccl-p2p:quiz1',S={};try{S=JSON.parse(store(K)||'{}')||{}}catch(e){S={}}
+var qs=[].slice.call(document.querySelectorAll('.q'));
+function apply(q){var s=S[q.id],k=q.dataset.k,a=q.dataset.a;q.classList.remove('ok','no');q.querySelector('.ans').hidden=!s;
+if(k==='mc')q.querySelectorAll('.opt').forEach(function(o){o.disabled=!!s;o.classList.toggle('right',!!s&&o.dataset.i===a);o.classList.toggle('wrong',!!s&&!s.ok&&o.dataset.i===s.v)});
+else q.querySelectorAll('input,button').forEach(function(x){x.disabled=!!s});
+if(!s)return;q.classList.add(s.ok?'ok':'no');q.querySelector('.verdict').textContent=(s.ok?'✓ Correct.':'✗ Not correct.')+(k==='num'?' The answer is '+(+a).toLocaleString('en-US')+(q.dataset.u?' '+q.dataset.u:'')+'.':'')}
+function bar(){var d=0,o=0;qs.forEach(function(q){var s=S[q.id];if(s){d++;if(s.ok)o++}});$('qScore').textContent=o+' / '+QN;$('qDone').textContent='correct, '+d+' answered';$('qProg').value=d}
+function set(q,v,ok){S[q.id]={v:v,ok:ok};store(K,JSON.stringify(S));apply(q);bar()}
+qs.forEach(function(q){if(q.dataset.k==='mc')q.querySelectorAll('.opt').forEach(function(o){o.onclick=function(){set(q,o.dataset.i,o.dataset.i===q.dataset.a)}});
+else{var f=q.querySelector('form'),i=f.querySelector('input');i.oninput=function(){i.setCustomValidity('')};f.onsubmit=function(e){e.preventDefault();var v=parseFloat(i.value.replace(/,/g,''));if(isNaN(v)){i.setCustomValidity('Write a number.');i.reportValidity();return}set(q,i.value,Math.abs(v-+q.dataset.a)<=+q.dataset.tol+1e-9)};
+f.querySelector('.show').onclick=function(){set(q,'',false)};if(S[q.id])i.value=S[q.id].v}apply(q)});
+$('qNext').onclick=function(){var q=qs.filter(function(q){return !S[q.id]})[0];if(q)q.scrollIntoView({behavior:'smooth',block:'start'})};
+$('qReset').onclick=function(){var z=this;if(z.dataset.s!=='1'){z.dataset.s='1';z.textContent='Delete all answers?';setTimeout(function(){z.dataset.s='';z.textContent='Reset'},3000);return}z.dataset.s='';z.textContent='Reset';S={};store(K,'{}');qs.forEach(function(q){var i=q.querySelector('input');if(i)i.value='';apply(q)});bar()};bar()})();
+})();
+</script>
+</body></html>

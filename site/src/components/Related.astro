@@ -1,0 +1,19 @@
+---
+interface Item { href: string; title: string; description?: string; label: string }
+interface Props { items: Item[]; heading?: string }
+const { items, heading = 'Further Reading' } = Astro.props;
+---
+{items.length > 0 && (
+  <section class="related" aria-labelledby="related-h">
+    <h2 id="related-h" class="section-h">{heading}</h2>
+    <div class="related-grid">
+      {items.map((p) => (
+        <a class="related-card" href={p.href}>
+          <time>{p.label}</time>
+          <h3>{p.title}</h3>
+          {p.description && <p>{p.description}</p>}
+        </a>
+      ))}
+    </div>
+  </section>
+)}

@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Module 4 · I/O, networking, containers, observability: OS fundamentals for AI systems</title>
+<style>
+
+/* ---------- theme ---------- */
+:root{
+  --bg:#f6f4ee; --paper:#fffdf8; --ink:#1d1f23; --ink2:#4a4e57; --mute:#7b808a;
+  --line:#d9d4c7; --line2:#e9e5da; --accent:#c2410c; --accent-soft:#fbe6da;
+  --cool:#0e7490; --cool-soft:#d8eef2; --ok:#3f7d20; --ok-soft:#e3f0d8; --warn:#a16207; --warn-soft:#f8ecc9;
+  --code-bg:#f0ece2; --shadow:0 1px 0 rgba(0,0,0,.04), 0 6px 24px -12px rgba(0,0,0,.18);
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+:root[data-theme="dark"]{
+  --bg:#121417; --paper:#191c20; --ink:#e7e5df; --ink2:#b4b6bb; --mute:#858a93;
+  --line:#33373e; --line2:#262a30; --accent:#ff8a4c; --accent-soft:#3a2418;
+  --cool:#4cc3d9; --cool-soft:#14323a; --ok:#8fcf6a; --ok-soft:#1f3218; --warn:#e8b54a; --warn-soft:#382d12;
+  --code-bg:#20242a; --shadow:0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#121417; --paper:#191c20; --ink:#e7e5df; --ink2:#b4b6bb; --mute:#858a93;
+    --line:#33373e; --line2:#262a30; --accent:#ff8a4c; --accent-soft:#3a2418;
+    --cool:#4cc3d9; --cool-soft:#14323a; --ok:#8fcf6a; --ok-soft:#1f3218; --warn:#e8b54a; --warn-soft:#382d12;
+    --code-bg:#20242a; --shadow:0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.62 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--cool)} a:hover{color:var(--accent)}
+code,kbd,pre{font-family:var(--mono);font-size:.88em}
+code{background:var(--code-bg);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+pre code{overflow-wrap:normal}
+pre{background:var(--code-bg);padding:12px 14px;border-radius:8px;overflow-x:auto;line-height:1.45;border:1px solid var(--line2)}
+pre code{background:none;padding:0}
+h1,h2,h3{line-height:1.2;letter-spacing:-.01em}
+h1{font-size:2.1rem;margin:.2em 0 .3em}
+h2{font-size:1.45rem;margin:0 0 .5em;display:flex;gap:.6em;align-items:baseline}
+h2 .num{font:600 .8rem var(--mono);color:var(--accent);border:1px solid var(--accent);border-radius:4px;padding:1px 6px;transform:translateY(-3px)}
+h3{font-size:1.05rem;margin:1.4em 0 .4em}
+p{margin:.55em 0}
+ul,ol{padding-left:1.25em} li{margin:.2em 0}
+table{border-collapse:collapse;width:100%;font-size:.92em;margin:.6em 0}
+th,td{border-bottom:1px solid var(--line2);padding:6px 8px;text-align:left;vertical-align:top}
+th{font-weight:600;color:var(--ink2);border-bottom-color:var(--line)}
+td.n,th.n{text-align:right;font-family:var(--mono);white-space:nowrap}
+.wrap-table{overflow-x:auto}
+
+/* ---------- layout ---------- */
+.top{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line2)}
+.top .in{max-width:1180px;margin:0 auto;padding:8px 20px;display:flex;align-items:center;gap:14px;font-size:.88rem}
+.top a{text-decoration:none;color:var(--ink2)} .top .sp{flex:1}
+.top .bar{position:absolute;left:0;bottom:-1px;height:2px;background:var(--accent);width:0}
+button{font:inherit;cursor:pointer}
+.btn{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;padding:5px 11px;font-size:.86rem}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn[disabled]{opacity:.4;cursor:default}
+.grid{max-width:1180px;margin:0 auto;padding:0 20px;display:grid;grid-template-columns:200px minmax(0,1fr);gap:40px}
+nav.toc{position:sticky;top:56px;align-self:start;padding-top:36px;font-size:.84rem;max-height:calc(100vh - 60px);overflow:auto}
+nav.toc a{display:block;color:var(--mute);text-decoration:none;padding:3px 0 3px 10px;border-left:2px solid var(--line2)}
+nav.toc a.on{color:var(--ink);border-left-color:var(--accent)}
+main{min-width:0;max-width:800px;padding:30px 0 80px}
+@media (max-width:900px){.grid{grid-template-columns:1fr} nav.toc{display:none}}
+.kicker{font:600 .78rem var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--accent)}
+.lede{font-size:1.08rem;color:var(--ink2)}
+.meta{font-size:.86rem;color:var(--mute);display:flex;gap:16px;flex-wrap:wrap}
+section{padding:34px 0 10px;border-top:1px solid var(--line2);margin-top:28px;scroll-margin-top:50px}
+
+/* ---------- callouts ---------- */
+.stack{border:1px solid var(--line);border-left:4px solid var(--cool);background:var(--paper);border-radius:8px;padding:10px 14px;margin:1em 0;box-shadow:var(--shadow)}
+.stack>b:first-child{display:block;font:600 .74rem var(--mono);text-transform:uppercase;letter-spacing:.07em;color:var(--cool);margin-bottom:2px}
+.why{border-left:3px solid var(--accent);padding:2px 0 2px 12px;margin:.9em 0;color:var(--ink2)}
+.why b{color:var(--ink)}
+.unsure{background:var(--warn-soft);border:1px dashed var(--warn);border-radius:6px;padding:6px 10px;font-size:.9em;margin:.7em 0}
+.unsure::before{content:"Unverified · ";font:600 .74rem var(--mono);color:var(--warn);text-transform:uppercase;letter-spacing:.05em}
+.tag{font:600 .7rem var(--mono);padding:1px 6px;border-radius:4px;border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+
+/* ---------- figures ---------- */
+figure{margin:1.3em 0;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:14px;box-shadow:var(--shadow)}
+figcaption{font-size:.84rem;color:var(--mute);margin-top:8px}
+figure .ftitle{font:600 .78rem var(--mono);text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);margin-bottom:8px;display:flex;gap:8px;align-items:center}
+figure .ftitle .live{color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 5px;font-size:.66rem}
+svg{max-width:100%;height:auto;display:block}
+svg text{font-family:var(--sans);fill:var(--ink)}
+svg .t-mono{font-family:var(--mono)}
+svg .t-mute{fill:var(--mute)} svg .t-acc{fill:var(--accent)} svg .t-cool{fill:var(--cool)}
+svg .box{fill:var(--paper);stroke:var(--line);stroke-width:1.2}
+svg .box2{fill:var(--bg);stroke:var(--line);stroke-width:1}
+svg .boxa{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.4}
+svg .boxc{fill:var(--cool-soft);stroke:var(--cool);stroke-width:1.4}
+svg .ln{stroke:var(--ink2);stroke-width:1.4;fill:none}
+svg .lnm{stroke:var(--mute);stroke-width:1;fill:none;stroke-dasharray:3 3}
+svg .lna{stroke:var(--accent);stroke-width:2.4;fill:none}
+svg .lnc{stroke:var(--cool);stroke-width:2.4;fill:none}
+svg .fat{stroke-width:6}
+
+/* ---------- stepper ---------- */
+.ctrl{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+.ctrl .dots{display:flex;gap:4px;flex-wrap:wrap;margin-left:6px}
+.ctrl .dots i{width:9px;height:9px;border-radius:50%;background:var(--line);cursor:pointer;display:block}
+.ctrl .dots i.on{background:var(--accent)}
+.ctrl .count{font:.8rem var(--mono);color:var(--mute);margin-left:auto}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg button{border:0;background:var(--paper);color:var(--ink2);padding:5px 11px;font-size:.84rem;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--ink);color:var(--paper)}
+.narr{min-height:5.5em;margin-top:10px;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--line2)}
+.narr h4{margin:0 0 4px;font-size:.98rem}
+.narr p{margin:0;font-size:.93rem;color:var(--ink2)}
+.state{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:10px}
+.state div{border:1px solid var(--line2);border-radius:6px;padding:6px 9px;background:var(--paper)}
+.state div span{display:block;font:600 .68rem var(--mono);text-transform:uppercase;color:var(--mute);letter-spacing:.05em}
+.state div b{font:600 .95rem var(--mono)}
+.state div.chg{border-color:var(--accent);background:var(--accent-soft)}
+
+/* latency explorer */
+.lat-row{display:grid;grid-template-columns:minmax(150px,230px) 1fr 92px;gap:10px;align-items:center;padding:3px 0;cursor:pointer;border-radius:4px}
+.lat-row:hover{background:var(--bg)}
+.lat-row .lab{font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lat-row .trk{position:relative;height:14px;background:var(--line2);border-radius:3px}
+.lat-row .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--cool);transition:width .35s}
+.lat-row.grp-mem .fill{background:var(--cool)} .lat-row.grp-os .fill{background:var(--warn)} .lat-row.grp-io .fill{background:var(--accent)}
+.lat-row .val{font:.8rem var(--mono);text-align:right}
+.lat-row.sel{background:var(--accent-soft)}
+.axis{display:grid;grid-template-columns:minmax(150px,230px) 1fr 92px;gap:10px;font:.7rem var(--mono);color:var(--mute)}
+.axis .ticks{position:relative;height:16px}
+.axis .ticks span{position:absolute;transform:translateX(-50%)}
+.legend{display:flex;gap:14px;font-size:.8rem;color:var(--ink2);flex-wrap:wrap;margin:6px 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.bw-row{display:grid;grid-template-columns:minmax(150px,230px) 1fr 100px;gap:10px;align-items:center;padding:3px 0}
+.bw-row .lab{font-size:.86rem}
+.bw-row .trk{height:14px;background:var(--line2);border-radius:3px;position:relative}
+.bw-row .fill{position:absolute;left:0;top:0;bottom:0;background:var(--accent);border-radius:3px;transition:width .35s}
+.bw-row .val{font:.8rem var(--mono);text-align:right}
+@media (max-width:560px){.lat-row,.axis,.bw-row{grid-template-columns:110px 1fr 70px}}
+
+/* copy timeline */
+.tl{display:grid;grid-template-columns:130px 1fr;gap:6px 10px;align-items:center;margin-top:8px}
+.tl .lane{font:.78rem var(--mono);color:var(--ink2);text-align:right}
+.tl .trk{position:relative;height:24px;background:var(--bg);border:1px solid var(--line2);border-radius:4px;overflow:hidden}
+.tl .blk{position:absolute;top:2px;bottom:2px;border-radius:3px;font:.68rem var(--mono);color:#fff;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden;transition:opacity .25s}
+.tl .blk.cpu{background:var(--warn)} .tl .blk.dma{background:var(--cool)} .tl .blk.krn{background:var(--ok)} .tl .blk.wait{background:repeating-linear-gradient(45deg,var(--line),var(--line) 4px,transparent 4px,transparent 8px);color:var(--ink2)}
+.tl .blk.ghost{opacity:.15}
+.mem-cells{display:flex;gap:3px;flex-wrap:wrap}
+.mem-cells i{width:16px;height:16px;border-radius:3px;border:1px solid var(--line);background:var(--paper);display:block}
+.mem-cells i.f{background:var(--warn)} .mem-cells i.d{background:var(--cool)}
+
+/* data path */
+#dp svg .node rect{fill:var(--paper);stroke:var(--line);stroke-width:1.2;transition:all .25s}
+#dp svg .node.on rect{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+#dp svg .node.done rect{fill:var(--cool-soft);stroke:var(--cool)}
+#dp svg .node.off{opacity:.28}
+#dp svg .edge{stroke:var(--line);stroke-width:2;fill:none;transition:all .25s}
+#dp svg .edge.on{stroke:var(--accent);stroke-width:3.5;stroke-dasharray:8 6;animation:flow .8s linear infinite}
+#dp svg .edge.done{stroke:var(--cool);stroke-width:2.5}
+#dp svg .edge.off{opacity:.2}
+@keyframes flow{to{stroke-dashoffset:-14}}
+@media (prefers-reduced-motion:reduce){#dp svg .edge.on{animation:none}}
+.who{display:inline-block;font:600 .72rem var(--mono);padding:1px 6px;border-radius:4px;margin-right:6px}
+.who.cpu{background:var(--warn-soft);color:var(--warn)} .who.dma{background:var(--cool-soft);color:var(--cool)} .who.none{background:var(--ok-soft);color:var(--ok)}
+
+/* quiz + drill */
+details.q{border:1px solid var(--line);border-radius:8px;background:var(--paper);margin:10px 0;padding:0 14px}
+details.q summary{cursor:pointer;padding:11px 0;font-weight:500;list-style:none}
+details.q summary::-webkit-details-marker{display:none}
+details.q summary::before{content:"Q";font:600 .72rem var(--mono);color:var(--accent);border:1px solid var(--accent);border-radius:3px;padding:0 5px;margin-right:9px}
+details.q[open] summary::before{content:"A";background:var(--accent);color:#fff}
+details.q .a{padding:0 0 12px;color:var(--ink2);border-top:1px dashed var(--line2);padding-top:8px}
+details.q .crit{font:600 .7rem var(--mono);color:var(--cool);margin-left:6px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:700px){.cols{grid-template-columns:1fr}}
+.cols>div{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--paper);min-width:0}
+.cols h4{margin:0 0 6px;font-size:.92rem}
+.done-box{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--paper);margin-top:26px}
+.sources{font-size:.86rem;color:var(--ink2)} .sources li{margin:.35em 0}
+.kbd-hint{font-size:.75rem;color:var(--mute)}
+
+/* ---- module 4 widgets ---- */
+#nt svg .node rect{fill:var(--paper);stroke:var(--line);stroke-width:1.2;transition:all .25s}
+#nt svg .node.on rect{fill:var(--accent-soft);stroke:var(--accent);stroke-width:2}
+#nt svg .node.done rect{fill:var(--cool-soft);stroke:var(--cool)}
+#nt svg .node.off{opacity:.25}
+#nt svg .edge{stroke:var(--line);stroke-width:2;fill:none;transition:all .25s}
+#nt svg .edge.on{stroke:var(--accent);stroke-width:3.5;stroke-dasharray:8 6;animation:flow .8s linear infinite}
+#nt svg .edge.done{stroke:var(--cool);stroke-width:2.5}
+#nt svg .edge.off{opacity:.15}
+#nt svg .zone{fill:none;stroke:var(--line2);stroke-dasharray:4 4}
+@keyframes flow{to{stroke-dashoffset:-14}}
+@media (prefers-reduced-motion:reduce){#nt svg .edge.on{animation:none}}
+.scn pre{font-size:.78rem;max-height:220px}
+.opts{display:grid;gap:6px;margin-top:8px}
+.opt{text-align:left;border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:7px;padding:8px 11px;font-size:.9rem}
+.opt:hover{border-color:var(--accent)}
+.opt.right{border-color:var(--ok);background:var(--ok-soft)}
+.opt.wrong{border-color:var(--accent);background:var(--accent-soft);opacity:.8}
+.reveal{display:none;margin-top:10px;border-left:3px solid var(--ok);padding:4px 0 4px 12px}
+.reveal.show{display:block}
+.score{font:.82rem var(--mono);color:var(--ink2)}
+.crit-list li{margin:.5em 0}
+</style>
+</head>
+<body data-mod="m4">
+<div class="top"><div class="in">
+  <a href="../">← Home</a>
+  <span style="color:var(--line2)">·</span>
+  <a href="index.html">Course index</a><span class="sp"></span>
+  <span class="kbd-hint">Module 4 of 6</span>
+  <button class="btn" id="themeBtn" title="Toggle light/dark">◐ Theme</button>
+</div><div class="bar" id="readBar"></div></div>
+
+<div class="grid">
+<nav class="toc" id="toc">
+  <a href="#pagecache">1 · Page cache vs O_DIRECT</a>
+  <a href="#uring">2 · io_uring</a>
+  <a href="#gds">3 · GPUDirect Storage</a>
+  <a href="#net">4 · TCP vs RDMA</a>
+  <a href="#reg">5 · Memory registration &amp; GDR</a>
+  <a href="#containers">6 · cgroups &amp; namespaces</a>
+  <a href="#outages">7 · Container outages</a>
+  <a href="#obs">8 · Observability</a>
+  <a href="#drill">Drill</a>
+  <a href="#check">Final self-check</a>
+  <a href="#sources">Sources</a>
+</nav>
+
+<main>
+<div class="kicker">Module 4 · OS fundamentals for AI systems</div>
+<h1>I/O, networking, containers, observability</h1>
+<p class="lede">Bytes come in from disks and NICs and leave through them. Each path is either kernel-managed (convenient, copies, syscalls) or kernel-bypass (fast, but you must pin and register memory). Your jobs run inside containers that quietly limit memory, CPU, <code>/dev/shm</code> and locked pages. This module covers those paths and how to see what's happening on a live node.</p>
+<div class="meta"><span>≈40 min reading</span><span>2 interactive diagrams</span><span>Drill ≈25 min</span><span>Teaches criteria <b>#6</b> (RDMA) and <b>#7</b> (containers); the final self-check covers all seven</span></div>
+
+<!-- ============================================================ 1 -->
+<section id="pagecache">
+<h2><span class="num">1</span>The page cache vs O_DIRECT</h2>
+<p><b>What it is.</b> By default, file I/O is <b>buffered</b>. <code>read()</code> asks the page cache. On a miss the kernel reads from the device (with readahead), keeps the page, and copies it to your buffer. <code>write()</code> copies into the page cache, marks the page dirty, and returns. Background <b>writeback</b> flushes it later, or <code>fsync</code> forces it. The page cache uses all otherwise-free RAM and is reclaimed under memory pressure.</p>
+<p><b><code>O_DIRECT</code></b> bypasses it. The device DMAs straight to and from your (temporarily pinned) buffer. Buffer address, file offset and length must be aligned to the device's logical block size, typically 512 B or 4 KiB. There's no caching and no readahead: every read hits the device, warm or not.</p>
+<figure>
+<div class="ftitle">Fig 1 · Three read paths for one checkpoint shard</div>
+<svg viewBox="0 0 800 272" role="img" aria-label="Buffered, O_DIRECT and GPUDirect Storage read paths"><g font-size="11.5">
+<text x="20" y="44" font-weight="600">Buffered read</text>
+<rect class="box" x="170" y="26" width="110" height="30" rx="5"/><text x="225" y="45" text-anchor="middle">NVMe</text>
+<rect class="boxc" x="297" y="26" width="110" height="30" rx="5"/><text x="352" y="45" text-anchor="middle">page cache</text>
+<rect class="box" x="424" y="26" width="110" height="30" rx="5"/><text x="479" y="45" text-anchor="middle">user buffer</text>
+<rect class="box" x="551" y="26" width="110" height="30" rx="5"/><text x="606" y="45" text-anchor="middle">pinned buffer</text>
+<rect class="boxa" x="678" y="26" width="110" height="30" rx="5"/><text x="733" y="45" text-anchor="middle">GPU memory</text>
+<path class="lnc" d="M280 41 H297"/>
+<path class="ln" style="stroke:var(--warn);stroke-width:2.4" d="M407 41 H424"/>
+<path class="ln" style="stroke:var(--warn);stroke-width:2.4" d="M534 41 H551"/>
+<path class="lnc" d="M661 41 H678"/>
+<text x="170" y="82" class="t-mute" font-size="11">2 CPU copies, 3 writes into DRAM; cached and shared for next time</text>
+<text x="20" y="120" font-weight="600">O_DIRECT</text>
+<rect class="box" x="170" y="102" width="110" height="30" rx="5"/><text x="225" y="121" text-anchor="middle">NVMe</text>
+<rect class="box2" x="297" y="102" width="110" height="30" rx="5" opacity="0.35"/><text x="352" y="121" text-anchor="middle" opacity="0.35">page cache</text>
+<rect class="box2" x="424" y="102" width="110" height="30" rx="5" opacity="0.35"/><text x="479" y="121" text-anchor="middle" opacity="0.35">user buffer</text>
+<rect class="box" x="551" y="102" width="110" height="30" rx="5"/><text x="606" y="121" text-anchor="middle">pinned buffer</text>
+<rect class="boxa" x="678" y="102" width="110" height="30" rx="5"/><text x="733" y="121" text-anchor="middle">GPU memory</text>
+<path class="lnc" d="M225 132 V142 H606 V132"/>
+<path class="lnc" d="M661 117 H678"/>
+<text x="170" y="158" class="t-mute" font-size="11">device DMAs into an aligned (pinned) buffer: no CPU copy, no cache</text>
+<text x="20" y="196" font-weight="600">GPUDirect Storage</text>
+<rect class="box" x="170" y="178" width="110" height="30" rx="5"/><text x="225" y="197" text-anchor="middle">NVMe</text>
+<rect class="box2" x="297" y="178" width="110" height="30" rx="5" opacity="0.35"/><text x="352" y="197" text-anchor="middle" opacity="0.35">page cache</text>
+<rect class="box2" x="424" y="178" width="110" height="30" rx="5" opacity="0.35"/><text x="479" y="197" text-anchor="middle" opacity="0.35">user buffer</text>
+<rect class="box2" x="551" y="178" width="110" height="30" rx="5" opacity="0.35"/><text x="606" y="197" text-anchor="middle" opacity="0.35">pinned buffer</text>
+<rect class="boxa" x="678" y="178" width="110" height="30" rx="5"/><text x="733" y="197" text-anchor="middle">GPU memory</text>
+<path class="lnc" d="M225 208 V218 H733 V208"/>
+<text x="170" y="234" class="t-mute" font-size="11">NVMe DMAs straight into GPU memory over PCIe P2P (cuFile)</text>
+<text x="20" y="264" class="t-mute" font-size="10.5">teal = DMA by a device (no CPU), orange = CPU memcpy, faded = skipped</text></g></svg>
+</figure>
+<div class="wrap-table"><table>
+<tr><th>2 GiB checkpoint, your box (NVMe, ext4)</th><th class="n">time</th><th class="n">GiB/s</th></tr>
+<tr><td>buffered <code>dd</code>, cold (file evicted)</td><td class="n">0.81 s</td><td class="n">2.5</td></tr>
+<tr><td>buffered <code>dd</code>, warm (from page cache)</td><td class="n">0.22 s</td><td class="n">8.9</td></tr>
+<tr><td><code>O_DIRECT</code> <code>dd</code> (always from device)</td><td class="n">0.34 s</td><td class="n">5.9</td></tr>
+<tr><td><code>safetensors.load_file(device="cuda")</code>, cold → warm</td><td class="n">0.99 → 0.37 s</td><td class="n">2.0 → 5.4</td></tr>
+</table></div>
+<div class="why"><b>Why it matters for AI workloads:</b> a single buffered reader is often limited by the CPU copy and by readahead depth, not by the drive. Here O_DIRECT with big requests read the cold file 2.4× faster than buffered. But warm loads from the page cache beat both. Rule of thumb: buffered (plus mmap) for checkpoints you'll reload or share across ranks, O_DIRECT (or GDS) for huge one-shot streams that would otherwise evict useful cache, such as dataset shards and checkpoint <i>writes</i>.</div>
+<div class="stack"><b>Where this shows up in your stack</b>
+Checkpoint writes from all ranks at once fill the page cache with dirty pages. If dirty memory exceeds <code>vm.dirty_ratio</code>, writers get throttled in <code>write()</code>, which looks like a hung training loop. Async checkpointing (<code>torch.distributed.checkpoint.async_save</code>) moves the copy and write off the training thread. In containers, page cache counts against the cgroup's <code>memory.max</code> (it's reclaimable, but it's still charged).</div>
+</section>
+
+<!-- ============================================================ 2 -->
+<section id="uring">
+<h2><span class="num">2</span>io_uring</h2>
+<p><b>What it is.</b> An asynchronous I/O interface (Linux 5.1+) built from two ring buffers shared between your process and the kernel: a <b>submission queue</b> (SQ) where you write requests, and a <b>completion queue</b> (CQ) where the kernel writes results. One <code>io_uring_enter</code> syscall can submit hundreds of reads and wait for completions. In <code>SQPOLL</code> mode a kernel thread polls the SQ, so steady-state I/O needs <i>no</i> syscalls. "Fixed" (pre-registered) buffers are pinned once instead of on every I/O.</p>
+<p><b>How it works.</b> It's the same pattern as the GPU's command queues and RDMA's queue pairs: shared-memory rings plus a doorbell, with batching to amortize the kernel crossing. Compare <code>read()</code>: one syscall, one request, and a blocked thread per outstanding I/O.</p>
+<div class="why"><b>Why it matters for AI workloads:</b> NVMe drives need deep queues (dozens to hundreds of outstanding requests) to reach their rated bandwidth, and a thread pool doing blocking <code>pread</code>s is a clumsy way to get there. io_uring lets one thread keep a whole RAID-0 of NVMe busy, which matters for streaming datasets and loading sharded checkpoints at full disk speed.</div>
+<div class="stack"><b>Where this shows up in your stack</b>
+Some storage libraries for training data and checkpoints (and GDS's own I/O path) use io_uring or similar async I/O internally. Check what yours uses before hand-rolling it. Some container runtimes' default seccomp profiles block io_uring syscalls, so a library may silently fall back to a thread pool inside containers.</div>
+<div class="unsure">Which runtimes block io_uring by default, and since which versions, varies. Check your runtime's seccomp profile (<code>docker info</code>, or <code>grep io_uring</code> in the profile JSON) rather than relying on this note.</div>
+</section>
+
+<!-- ============================================================ 3 -->
+<section id="gds">
+<h2><span class="num">3</span>GPUDirect Storage (GDS)</h2>
+<p><b>What it is.</b> GDS lets the NVMe controller (or a NIC, for remote storage) DMA directly into GPU memory, skipping the host-memory bounce buffer. You use it through the <b>cuFile</b> API (<code>cuFileRead(handle, devPtr, size, offset)</code>), or Python wrappers such as KvikIO. It needs O_DIRECT-capable files, a supported filesystem, and kernel support for peer-to-peer DMA (NVIDIA's <code>nvidia-fs</code> module). When the direct path isn't available, it runs in <b>compatibility mode</b>: the same API, internally bouncing through pinned host memory.</p>
+<div class="why"><b>Why it matters for AI workloads:</b> host DRAM bandwidth and CPU memcpy are shared resources. A node loading 8 checkpoint shards at once pushes every byte through DRAM two or three times (page cache → user buffer → pinned → GPU, Module 1's data path). GDS cuts that to one DMA per byte, with no CPU involvement, so bandwidth scales with drives and PCIe switches instead of with host memory.</div>
+<div class="stack"><b>Where this shows up in your stack</b>
+Check with <code>gdscheck -p</code> (from the GDS tools) and look for "compat mode". On the Spark, a direct NVMe→GPU path doesn't apply (measured below): NVIDIA says <code>cudaMalloc</code> memory isn't accessible to PCIe devices there (the same reason GPUDirect RDMA is unsupported), and "GPU memory" is the same LPDDR5x as host memory anyway. Reading into pinned host memory, or mmap plus ATS, is the natural path on the Spark.</div>
+<p><b>Measured on the Spark</b> <span class="tag">measured on DGX Spark (DGX OS 7.3.1)</span>: DGX OS ships GDS 1.15.1 and cuFile, but <code>gdscheck -p</code> reports <code>NVMe : Unsupported</code>, <code>NVMe P2PDMA : Unsupported</code>, <code>use_compat_mode : true</code> and <code>GPU index 0 NVIDIA GB10: Model Not Supported</code>, and the <code>nvidia_fs</code> module isn't loaded. cuFile calls work, but in compatibility mode. That's consistent with the inference above.</p>
+</section>
+
+<!-- ============================================================ 4 -->
+<section id="net">
+<h2><span class="num">4</span>The kernel TCP stack vs RDMA kernel bypass</h2>
+<p><b>Kernel TCP.</b> <code>send()</code> copies your bytes into kernel socket buffers. TCP/IP builds segments (the NIC usually offloads segmentation and checksums), the driver posts them to the NIC's ring, and the NIC DMAs them out. On the receiver, the NIC DMAs packets into kernel ring buffers and raises an interrupt (or the kernel polls under load, NAPI). TCP/IP processing runs in softirq context, data is queued on the socket, the receiving thread is woken, and <code>recv()</code> copies it into user memory. That's two CPU copies, syscalls on both sides, interrupts, wake-ups, and the CPU in the loop for every byte.</p>
+<p><b>RDMA</b> (InfiniBand, or RoCE v2 over Ethernet) moves the data path to the NIC. The application, through <i>verbs</i>, writes a work request into a queue pair that lives in its own memory and rings a doorbell on the NIC (an MMIO write, no syscall). The NIC DMAs the payload straight from the application's registered buffer, the remote NIC DMAs it straight into the remote application's registered buffer, and completions appear in a completion queue that the application <i>polls</i>. For an RDMA WRITE the remote CPU doesn't participate at all.</p>
+<figure id="nt">
+<div class="ftitle">Fig 2 · Sending 1 MB to another node <span class="live">interactive</span></div>
+<div class="ctrl" style="margin-top:0">
+  <div class="seg" id="ntMode"><button class="on" data-m="tcp">Kernel TCP</button><button data-m="rdma">RDMA (host memory)</button><button data-m="gdr">RDMA + GPUDirect</button></div>
+</div>
+<svg viewBox="0 0 760 270" id="ntSvg" role="img" aria-label="Network data path"></svg>
+<div class="narr" id="ntNarr"></div>
+<div class="state" id="ntState"></div>
+<div class="ctrl">
+  <button class="btn" id="ntPrev">◀ Back</button><button class="btn primary" id="ntNext">Next ▶</button><button class="btn" id="ntReset">Reset</button>
+  <div class="dots" id="ntDots"></div><span class="count" id="ntCount"></span>
+</div>
+<figcaption>Simplified: TCP segmentation offload, GRO, NAPI polling and zero-copy socket options (<code>MSG_ZEROCOPY</code>, TCP devmem) reduce the TCP costs but don't change the overall shape.</figcaption>
+</figure>
+<div class="why"><b>Why it matters for AI workloads:</b> at 400 Gb/s per NIC, about 50 GB/s, the kernel TCP path would need many cores per NIC just to copy data, and its per-message latency (tens of µs) makes small collectives slow. RDMA gets line rate with almost no CPU and ~2 µs latency. That's why NCCL uses the IB/RoCE transport when it can and treats TCP sockets as a fallback.</div>
+<div class="stack"><b>Where this shows up in your stack</b>
+<code>NCCL_DEBUG=INFO</code> prints the transport: <code>NET/IB</code> (RDMA) vs <code>NET/Socket</code> (TCP), and <code>GDRDMA</code> when GPUDirect is used. NCCL's bootstrap (rank discovery) always uses TCP over <code>NCCL_SOCKET_IFNAME</code>, and so does <code>torch.distributed</code>'s TCPStore. Two Sparks connected over their ConnectX-7 run RoCE, but host-memory only (no GDR), so NCCL stages through <code>cudaHostAlloc</code> buffers.</div>
+</section>
+
+<!-- ============================================================ 5 -->
+<section id="reg">
+<h2><span class="num">5</span>Memory registration, pinned memory, and GPUDirect RDMA</h2>
+<p><b>What it is.</b> Before the NIC can touch a buffer, the application calls <code>ibv_reg_mr(pd, addr, len, access)</code>. Registration (1) <b>pins</b> every page so its physical frame can't change, (2) loads the virtual→physical translations into the NIC's own translation tables, and (3) returns keys: an <code>lkey</code> for local use and an <code>rkey</code> that a remote peer must present to read or write this region. Registration is slow (it faults in and pins every page, then programs the NIC), so applications register large buffers once and reuse them.</p>
+<p><b>GPUDirect RDMA</b> extends registration to GPU memory. With the <code>nvidia-peermem</code> module, or dma-buf on recent kernels with the open GPU driver, the NIC driver can ask the GPU driver for the physical (BAR) addresses of a <code>cudaMalloc</code> buffer. The NIC then DMAs straight to and from GPU memory over PCIe, ideally through a shared PCIe switch (topology <code>PIX</code>/<code>PXB</code>, Module 1).</p>
+<div class="why"><b>Why it matters for AI workloads (completion criterion #6):</b> RDMA hands the data path to the NIC: it reads and writes your memory by DMA, using translations it cached at registration time, with no kernel on the path to fix things up. If a page could move or be swapped, the NIC would silently DMA into a frame that now belongs to someone else. So the memory must be <b>pinned</b> (frames fixed for the registration's lifetime) and <b>registered</b>, so the NIC has the translations and the rkey/lkey checks enforce who may access it. Ordinary PCIe NICs can't take page faults mid-transfer. On-demand paging (ODP) NICs can, at a cost. Because pinning takes memory away from the kernel, it's bounded by <code>RLIMIT_MEMLOCK</code> (<code>ulimit -l</code>).</div>
+<div class="stack"><b>Where this shows up in your stack</b>
+NCCL registers its own buffers and, with user-buffer registration (<code>ncclCommRegister</code>, or <code>ncclMemAlloc</code> / the PyTorch NCCL allocator), yours, so collectives can DMA from tensors in place. <code>NCCL WARN Call to ibv_reg_mr failed</code> almost always means the memlock limit, or on GPU memory, a missing <code>nvidia-peermem</code>/dma-buf path. On the Spark: no GDR, so NCCL registers pinned host buffers. NVIDIA's porting guide suggests applications do the same.</div>
+</section>
+
+<!-- ============================================================ 6 -->
+<section id="containers">
+<h2><span class="num">6</span>cgroups and namespaces</h2>
+<p><b>What it is.</b> A container is an ordinary process tree with two kinds of kernel fences around it:</p>
+<div class="cols">
+<div><h4>Namespaces: what you can <i>see</i></h4>
+<ul style="font-size:.92rem;margin:0">
+<li><b>pid</b>: your process is PID 1; host processes are invisible</li>
+<li><b>net</b>: own interfaces (usually just <code>eth0</code> on a bridge), routes and ports. Host RDMA netdevs aren't visible unless you use <code>--network=host</code></li>
+<li><b>ipc</b>: own SysV/POSIX IPC and its own <b><code>/dev/shm</code></b> tmpfs (64 MiB by default in Docker)</li>
+<li><b>mnt</b>: own filesystem view (image layers + volumes); devices appear only if passed in</li>
+<li><b>uts</b>, <b>user</b>, <b>cgroup</b>, <b>time</b></li>
+</ul></div>
+<div><h4>cgroups v2: what you can <i>use</i></h4>
+<ul style="font-size:.92rem;margin:0">
+<li><code>memory.max</code>: hard limit including page cache; above it, reclaim and then the OOM killer</li>
+<li><code>cpu.max</code>: quota per period. Over quota, <i>all</i> threads are throttled until the next period</li>
+<li><code>cpuset.cpus</code> / <code>.mems</code>: which CPUs and NUMA nodes</li>
+<li><code>pids.max</code>: processes plus threads</li>
+<li><code>io.max</code>: per-device bandwidth/IOPS</li>
+<li>plus device access rules (which <code>/dev</code> nodes are usable)</li>
+</ul></div>
+</div>
+<p>GPUs get in through the NVIDIA Container Toolkit (<code>--gpus</code> or CDI), which bind-mounts <code>/dev/nvidia*</code> and the driver libraries. RDMA devices need <code>/dev/infiniband/*</code> passed in (or an RDMA device plugin), the right network namespace, and a memlock limit.</p>
+<div class="why"><b>Why it matters for AI workloads:</b> each fence has a default sized for web services, not for 8-GPU training: a 64 MiB <code>/dev/shm</code>, a small memlock limit (8 MiB on your Docker), a bridged network without RDMA devices, and CPU quotas that throttle the whole container. Distributed training trips over all of them.</div>
+<div class="stack"><b>Where this shows up in your stack</b>
+Kubernetes: <code>resources.limits.cpu</code> becomes <code>cpu.max</code> (throttling), and a Guaranteed pod with integer CPUs plus the static CPU manager gets an exclusive cpuset instead (no throttling). Memory limits include the page cache, so a checkpoint load can push a pod over its limit even when the process's own memory looks fine. <code>emptyDir: {medium: Memory}</code> mounted at <code>/dev/shm</code> is the usual Kubernetes shm fix.</div>
+</section>
+
+<!-- ============================================================ 7 -->
+<section id="outages">
+<h2><span class="num">7</span>What usually breaks distributed training in containers</h2>
+<p>Each scenario below is a real failure pattern. Read the symptom and the log, pick the cause, then check the explanation.</p>
+<figure id="qz">
+<div class="ftitle">Fig 3 · Debug this container <span class="live">interactive</span> <span class="score" id="qzScore" style="margin-left:auto"></span></div>
+<div class="scn" id="qzBody"></div>
+<div class="ctrl">
+  <button class="btn" id="qzPrev">◀ Back</button><button class="btn primary" id="qzNext">Next ▶</button><button class="btn" id="qzReset">Reset</button>
+  <div class="dots" id="qzDots"></div><span class="count" id="qzCount"></span>
+</div>
+</figure>
+<div class="why"><b>Why it matters for AI workloads (completion criterion #7):</b> the usual culprits are (1) <b>/dev/shm too small</b> (DataLoader bus errors, NCCL SHM failures); (2) <b>memlock limit</b> (RDMA registration fails, or NCCL falls back to sockets); (3) <b>RDMA devices or host network not visible</b> (silent TCP fallback, 10× slower); (4) <b>wrong bootstrap interface</b> (hangs at init); (5) <b>CPU quota throttling</b> (sawtooth GPU utilization); (6) <b>cgroup memory limit</b> including page cache (exit 137 during checkpoint load); (7) <b>missing GPU devices or a driver/library mismatch</b>. Your Docker reproduced the first two by default: 64 MiB shm, 8 MiB memlock.</div>
+<div class="stack"><b>Where this shows up in your stack</b>
+A "known good" <code>docker run</code> for multi-GPU training: <code>--gpus all --ipc=host</code> (or <code>--shm-size=32g</code>) <code>--ulimit memlock=-1 --ulimit stack=67108864 --network=host --device=/dev/infiniband --cap-add=IPC_LOCK</code>. The NCCL docs' own Docker example uses <code>--shm-size=1g --ulimit memlock=-1</code> as a minimum.</div>
+</section>
+
+<!-- ============================================================ 8 -->
+<section id="obs">
+<h2><span class="num">8</span>Observability: /proc, /sys, perf, eBPF, nsys</h2>
+<div class="wrap-table"><table>
+<tr><th>Question</th><th>Where to look</th></tr>
+<tr><td>What is this process's memory really? (RSS/PSS/swap/THP)</td><td><code>/proc/PID/smaps_rollup</code>, <code>/proc/PID/status</code></td></tr>
+<tr><td>Is it being preempted?</td><td><code>/proc/PID/task/TID/status</code> (<code>nonvoluntary_ctxt_switches</code>), <code>pidstat -wt 1</code></td></tr>
+<tr><td>Is the machine short of CPU, memory or I/O right now?</td><td><code>/proc/pressure/{cpu,memory,io}</code> (PSI: % of time tasks stalled), <code>vmstat 1</code></td></tr>
+<tr><td>Where do interrupts land?</td><td><code>/proc/interrupts</code>, <code>/proc/irq/N/smp_affinity_list</code></td></tr>
+<tr><td>Container limits and throttling</td><td><code>/sys/fs/cgroup/{memory.max,memory.events,cpu.max,cpu.stat}</code></td></tr>
+<tr><td>Device topology and NUMA</td><td><code>/sys/bus/pci/devices/*/numa_node</code>, <code>lstopo</code>, <code>nvidia-smi topo -m</code></td></tr>
+<tr><td>Hot functions, user + kernel</td><td><code>perf top -p PID</code>, <code>perf record -g</code> + <code>perf report</code></td></tr>
+<tr><td>Syscall profile, low overhead</td><td><code>perf trace -s -p PID</code> (vs <code>strace -c</code>, which is much slower)</td></tr>
+<tr><td>Anything else, live, in the kernel</td><td>eBPF via <code>bpftrace</code> one-liners (below)</td></tr>
+<tr><td>CPU ↔ GPU ↔ OS on one timeline</td><td><code>nsys profile --trace=cuda,nvtx,osrt --sample=cpu</code></td></tr>
+</table></div>
+<p><b>eBPF</b> runs small, verified programs inside the kernel at tracepoints and probes, so you can count and histogram events in production with low overhead. A few <code>bpftrace</code> one-liners worth keeping:</p>
+<pre><code># who is making syscalls (by process)?
+sudo bpftrace -e 'tracepoint:raw_syscalls:sys_enter { @[comm] = count(); }'
+# page faults by process (minor + major)
+sudo bpftrace -e 'software:page-faults:1 { @[comm] = count(); }'
+# why does thread TID leave the CPU? (R = preempted, S = sleeping, D = I/O)
+sudo bpftrace -e 'tracepoint:sched:sched_switch /args.prev_pid == TID/ { @[args.prev_state] = count(); }'
+# disk I/O latency histogram
+sudo bpftrace -e 'tracepoint:block:block_rq_issue { @s[args.dev, args.sector] = nsecs; }
+  tracepoint:block:block_rq_complete /@s[args.dev, args.sector]/ { @us = hist((nsecs - @s[args.dev, args.sector]) / 1000); delete(@s[args.dev, args.sector]); }'</code></pre>
+<p><b>nsys with OS runtime tracing</b> (<code>--trace=osrt</code>) adds the OS calls (<code>pthread_mutex_lock</code>, <code>read</code>, <code>ioctl</code>, <code>poll</code>, <code>sem_wait</code>…) to the same timeline as CUDA API calls and GPU kernels. That's how you connect a GPU gap to "the launch thread was in <code>pthread_cond_wait</code> for 3 ms waiting on the DataLoader".</p>
+<p><b>Brendan Gregg's 60-second checklist</b>, run on the host while the job runs: <code>uptime</code> → <code>dmesg | tail</code> → <code>vmstat 1</code> → <code>mpstat -P ALL 1</code> → <code>pidstat 1</code> → <code>iostat -xz 1</code> → <code>free -m</code> → <code>sar -n DEV 1</code> → <code>sar -n TCP,ETCP 1</code> → <code>top</code>. For AI nodes, add <code>nvidia-smi dmon</code> and the GPU's throttle reasons. In <code>dmesg</code>, look for OOM kills, GPU <b>Xid</b> errors and NIC link flaps.</p>
+<div class="stack"><b>Where this shows up in your stack</b>
+The fastest triage for "training got slower": nsys a few steps (GPU gaps? which CPU call precedes them?), check <code>cpu.stat</code> throttling and <code>nonvoluntary_ctxt_switches</code> of the main thread, check the NCCL transport line in the init log, then <code>mpstat</code> for a single core pegged at 100% (a GIL-bound loader or launch thread).</div>
+</section>
+
+<!-- ============================================================ drill -->
+<section id="drill">
+<h2><span class="num">D</span>Drill: cache, containers, and the 60-second check</h2>
+<pre><code># 1. checkpoint load: cold vs warm page cache, O_DIRECT, safetensors -> GPU
+bash drills/m4_io.sh              # uses sudo drop_caches if passwordless, else evicts just the file
+
+# 2. container limits: default Docker vs fixed flags (any image with /bin/sh works)
+docker run --rm -v "$PWD/drills:/d:ro" IMAGE sh /d/m4_container_check.sh
+docker run --rm -v "$PWD/drills:/d:ro" --shm-size=16g --ulimit memlock=-1 IMAGE sh /d/m4_container_check.sh
+#   with GPUs + RDMA:  --gpus all --ipc=host --ulimit memlock=-1 --network=host --device=/dev/infiniband
+
+# 3. 60-second checklist while a job runs (sudo apt install sysstat first)
+python3 drills/m3_train_step.py &   # or your real job
+bash drills/m4_60s.sh $!</code></pre>
+<h3>Expected output</h3>
+<div class="cols">
+<div><h4>x86 + RTX 4090 <span class="tag">measured on your box</span></h4>
+<pre><code>m4_io.sh (2 GiB, NVMe ext4)
+ buffered cold  0.81 s  2.5 GiB/s
+ buffered warm  0.22 s  8.9 GiB/s
+ O_DIRECT       0.34 s  5.9 GiB/s
+ load_file cuda 0.99 s -> 0.37 s
+
+default docker:
+ FAIL /dev/shm is 64 MiB
+ FAIL ulimit -l = 8192 KiB
+ WARN no /dev/infiniband
+ WARN only lo/eth0 visible
+ FAIL writing 128 MiB to /dev/shm
+--shm-size=16g --ulimit memlock=-1 --cpus=4:
+ OK   /dev/shm 16 GiB, ulimit -l unlimited
+ WARN cpu.max = 400000 100000 -> 4 CPUs</code></pre></div>
+<div><h4>DGX Spark <span class="tag">measured on DGX Spark (DGX OS 7.3.1)</span></h4>
+<pre><code>m4_io.sh (2 GiB, Samsung NVMe Gen5 x4, ext4)
+ buffered cold  1.95 s  1.0 GiB/s
+ buffered warm  0.08 s 23.7 GiB/s
+ O_DIRECT       0.17 s 12.0 GiB/s
+ load_file cuda 2.56 s -> 1.57 s
+
+same file, warm cache, no safetensors:
+ mmap -> .cuda() (first touch) 0.11 s
+ mmap -> .cuda() (again)       0.04 s
+
+host (no container):
+ OK  /dev/shm 60.8 GiB, ulimit -l unlimited
+ OK  /dev/infiniband: rdma_cm only
+     (CX-7 not enumerated on this unit)
+ gdscheck: NVMe Unsupported, compat mode</code></pre>
+<p style="font-size:.88rem">Warm buffered reads run at 24 GiB/s against the 4090 box's 8.9, and <code>O_DIRECT</code> gets 12 GiB/s from a Gen5 drive. The surprise is <code>load_file(device="cuda")</code>: 1.6 s warm, <i>slower</i> than the 4090 box's 0.37 s, even though moving the same 2 GiB from an mmap into a CUDA tensor takes 0.04–0.11 s. The time goes into safetensors' per-tensor device path (≈983k minor faults for 524k pages), not the hardware. On the Spark, load to CPU (which is lazy, via mmap) and then call <code>.cuda()</code>, or skip the copy and let kernels read the mapping through ATS.</p>
+<div class="unsure">The in-container check wasn't run on the Spark (this account has no Docker socket access), so the container rows are still predictions: <code>/dev/infiniband</code> present only if passed through, CX-7 netdevs only with <code>--network=host</code>, and memlock inherited from the Docker daemon's limits. On this unit the ConnectX-7's PCIe root ports enumerate with nothing behind them, so the two-Spark RoCE test is still open too. Why safetensors' cuda path costs ≈2 faults per page here hasn't been profiled.</div></div>
+</div>
+</section>
+
+<!-- ============================================================ quiz -->
+<section id="check">
+<h2><span class="num">?</span>Final self-check: the seven completion criteria</h2>
+<p>These are the seven things you set out to explain without notes. Answer each aloud, then compare.</p>
+<details class="q"><summary>1. Why are pageable-memory copies slower, and why can't they be truly async? <span class="crit">M1 §6, M2 §8</span></summary>
+<div class="a">The GPU's copy engine is a DMA engine: it needs physical addresses that stay valid for the whole transfer. Pageable pages may not be allocated yet, and can be moved, swapped or COW-replaced by the kernel at any time. So the driver copies the data with the CPU (your calling thread) into its own pinned staging buffers, and DMAs from those. That's slower because of an extra pass through DRAM, a single core's memcpy throughput, and pipeline hand-offs (16 vs 20 GB/s on your 4090, and 8 GB/s from an E-core). It isn't async because the call can't return until the staging copy is done, so <code>cudaMemcpyAsync</code> from pageable memory holds the thread for about the whole transfer (≈120% measured), and nothing overlaps.</div></details>
+<details class="q"><summary>2. What happens step by step on a page fault, and what does a TLB miss cost? <span class="crit">M2 §3–4</span></summary>
+<div class="a">Fault: an access misses the TLB → the hardware walk finds the PTE not present (or write-protected) → the CPU traps to the kernel, recording the faulting address → the kernel finds the VMA and checks permissions (invalid → SIGSEGV) → it resolves the fault: zero a new frame (anonymous first touch), map a page-cache page (file, cached), start I/O and sleep (file, not cached: a major fault), or copy the page (COW) → it writes the PTE → it returns, and the instruction retries and hits. Minor ≈1 µs, major ≈ device latency (≈73 µs measured). A TLB miss is hardware only: up to 4 dependent page-table reads on x86-64, tens of cycles when they hit in cache and hundreds of ns when they go to DRAM. No kernel involvement. Huge pages cut both.</div></details>
+<details class="q"><summary>3. Why does GPU and NIC NUMA placement matter for NCCL? <span class="crit">M1 §3–4</span></summary>
+<div class="a">Inter-node traffic flows GPU ↔ PCIe ↔ NIC. If the GPU and its NIC share a PCIe switch (PIX/PXB), NCCL can use GPUDirect RDMA and the bytes never touch the CPU or host DRAM. If they hang off different sockets (SYS), the path crosses the socket interconnect, NCCL typically disables GDR, and it stages through host memory instead. That means more DRAM passes and a shared, slower link. NCCL's proxy thread and bounce buffers should also live on the GPU's NUMA node. Check <code>nvidia-smi topo -m</code> and the NCCL init log for which NIC each rank chose and whether <code>GDRDMA</code> is on.</div></details>
+<details class="q"><summary>4. Why do DataLoader workers seem to "leak" memory? <span class="crit">M2 §7, M3 §5</span></summary>
+<div class="a">Workers are forked, so they share the parent's dataset pages copy-on-write. CPython writes to an object's header (its refcount, and GC fields) whenever it's referenced, so merely reading <code>dataset[i]</code> dirties the page it lives on, and the kernel copies that page into the worker. Over an epoch each worker accumulates a private copy of every page it touched: USS and PSS grow while RSS barely moves (measured: 60 → 439 MiB per worker, flat for numpy storage). Fix: store data in numpy/Arrow/tensors or an mmap'd file, not millions of Python objects. Note that Python 3.14 defaults to forkserver, which changes the trade-off.</div></details>
+<details class="q"><summary>5. What does mmap buy you for checkpoint loading? <span class="crit">M2 §6</span></summary>
+<div class="a">No copy (tensors view page-cache pages directly instead of <code>read()</code> copying into private buffers, which also first-touch faults those buffers), lazy loading (only the tensors you touch are read), sharing (N ranks share one cached copy, and it survives restarts) and kernel-managed readahead and eviction. Measured warm: 0.14 s vs 0.80 s for <code>read()</code> on 2 GiB. It doesn't speed up cold I/O, cold-page touches are major faults that stall the thread, and the page cache counts against cgroup memory.</div></details>
+<details class="q"><summary>6. Why does RDMA need pinned, registered memory? <span class="crit">M4 §4–5</span></summary>
+<div class="a">The NIC moves data by DMA on its own, using virtual→physical translations it was given at registration, with no kernel on the data path. If the kernel could move or swap a page, the NIC would read or write the wrong frame, and ordinary NICs can't handle page faults mid-transfer. Registration pins the pages (frames fixed), loads the translations into the NIC, and issues keys (lkey/rkey) so only authorized local and remote operations can touch the region. Pinning is limited by <code>ulimit -l</code>, and GPU memory additionally needs nvidia-peermem/dma-buf for GPUDirect RDMA (not available on the Spark).</div></details>
+<details class="q"><summary>7. What usually breaks distributed training inside containers? <span class="crit">M4 §6–7</span></summary>
+<div class="a">(1) <code>/dev/shm</code> at Docker's 64 MiB default: DataLoader "bus error / insufficient shared memory", NCCL SHM segment errors. Fix: <code>--ipc=host</code> or <code>--shm-size</code>. (2) The memlock ulimit: <code>ibv_reg_mr</code> fails. Fix: <code>--ulimit memlock=-1</code>. (3) No RDMA devices or host netdevs: NCCL silently uses TCP sockets. Fix: <code>--device=/dev/infiniband</code>, <code>--network=host</code>, <code>IPC_LOCK</code>. (4) The wrong bootstrap interface (docker0, a bridge IP): init hangs. Fix: <code>NCCL_SOCKET_IFNAME</code>. (5) A CPU quota: throttled launch threads and a sawtooth GPU. Fix: exclusive cpusets. (6) A cgroup memory limit including page cache: exit 137 while loading checkpoints. (7) Missing GPU devices or a driver/library mismatch.</div></details>
+<details class="q"><summary>Bonus: why is <code>O_DIRECT</code> faster than buffered for a cold read here, but slower than a warm buffered read?</summary>
+<div class="a">Cold buffered reads pay for the device <i>and</i> a CPU copy out of the page cache, with readahead that may not keep enough I/O in flight. O_DIRECT with 16 MiB requests DMAs straight into the user buffer with deep, large requests. Warm buffered reads don't touch the device at all, just a memory copy from the cache, so they win whenever data is reused.</div></details>
+</section>
+
+<div class="done-box">
+  <button class="btn primary" id="doneBtn">Mark Module 4 complete</button>
+  <span style="color:var(--mute);font-size:.9rem">Saved in this browser and shown on the index page.</span>
+</div>
+
+<section id="sources">
+<h2><span class="num">§</span>Sources</h2>
+<ul class="sources">
+<li>man pages: <a href="https://man7.org/linux/man-pages/man2/open.2.html">open(2)</a> (O_DIRECT alignment), <a href="https://man7.org/linux/man-pages/man7/io_uring.7.html">io_uring(7)</a>, <a href="https://man7.org/linux/man-pages/man7/cgroups.7.html">cgroups(7)</a>, <a href="https://man7.org/linux/man-pages/man7/namespaces.7.html">namespaces(7)</a>; kernel docs <a href="https://docs.kernel.org/admin-guide/cgroup-v2.html">Control Group v2</a> and <a href="https://docs.kernel.org/accounting/psi.html">PSI</a>.</li>
+<li>NVIDIA, <a href="https://docs.nvidia.com/gpudirect-storage/overview-guide/index.html">GPUDirect Storage overview</a> and <a href="https://docs.nvidia.com/gpudirect-storage/api-reference-guide/index.html">cuFile API</a> (compat mode, nvidia-fs).</li>
+<li>NVIDIA, <a href="https://docs.nvidia.com/cuda/gpudirect-rdma/">GPUDirect RDMA</a> (peer memory, nvidia-peermem, dma-buf).</li>
+<li>RDMA verbs: <a href="https://man7.org/linux/man-pages/man3/ibv_reg_mr.3.html">ibv_reg_mr(3)</a>; NVIDIA <a href="https://docs.nvidia.com/networking/display/rdmaawareprogrammingv17">RDMA Aware Networks Programming User Manual</a>.</li>
+<li>NCCL: <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/troubleshooting.html">Troubleshooting</a> (Docker <code>--shm-size=1g --ulimit memlock=-1</code>, <code>ibv_reg_mr</code> failures, IOMMU/ACS), <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html">environment variables</a>.</li>
+<li>NVIDIA, <a href="https://docs.nvidia.com/dgx/dgx-spark-porting-guide/latest/porting/cuda.html">DGX Spark porting guide: CUDA</a> (no GPUDirect RDMA; use <code>cudaHostAlloc</code> + <code>ibv_reg_mr</code>). NVIDIA developer forum: <a href="https://forums.developer.nvidia.com/t/dgx-spark-regression-kernel-7-0-0-1019-nvidia-causes-nccl-roce-ibv-reg-mr-iova2-enomem-6-17-0-1032-works/383023">Spark kernel regression causing ibv_reg_mr ENOMEM</a> (one user's report: if registration fails with memlock already unlimited, check the kernel version).</li>
+<li>Docker docs: <a href="https://docs.docker.com/reference/cli/docker/container/run/">docker run</a> (<code>--shm-size</code> default 64 MB, <code>--ipc</code>, <code>--ulimit</code>).</li>
+<li>Brendan Gregg, <a href="https://netflixtechblog.com/linux-performance-analysis-in-60-000-milliseconds-accc10403c55">Linux Performance Analysis in 60,000 Milliseconds</a>; <a href="https://github.com/bpftrace/bpftrace/blob/master/docs/tutorial_one_liners.md">bpftrace one-liners tutorial</a>.</li>
+<li>NVIDIA, <a href="https://docs.nvidia.com/nsight-systems/UserGuide/index.html">Nsight Systems user guide</a> (<code>--trace=osrt</code>).</li>
+<li>PyTorch, <a href="https://docs.pytorch.org/docs/stable/data.html">torch.utils.data</a> (shared-memory bus error message), <a href="https://docs.pytorch.org/docs/stable/distributed.checkpoint.html">distributed checkpoint</a> (async save).</li>
+<li>Your measurements: <code>drills/m4_io.sh</code> and <code>drills/m4_container_check.sh</code> (Docker 29.8, cgroup v2) on the x86 box.</li>
+</ul>
+</section>
+</main>
+</div>
+
+<script>
+var $=function(s,r){return (r||document).querySelector(s)}, $$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s))};
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+(function(){
+var root=document.documentElement, saved=store("osf:theme");
+if(saved)root.setAttribute("data-theme",saved);
+$("#themeBtn").onclick=function(){
+  var dark=root.getAttribute("data-theme")==="dark"||(!root.getAttribute("data-theme")&&matchMedia("(prefers-color-scheme: dark)").matches);
+  var t=dark?"light":"dark"; root.setAttribute("data-theme",t); store("osf:theme",t);
+};
+var links=$$("#toc a"), secs=links.map(function(a){return $(a.getAttribute("href"))});
+function onScroll(){
+  var h=document.documentElement, p=h.scrollTop/(h.scrollHeight-h.clientHeight||1);
+  $("#readBar").style.width=(p*100).toFixed(1)+"%";
+  var cur=0; secs.forEach(function(s,i){if(s&&s.getBoundingClientRect().top<120)cur=i});
+  links.forEach(function(a,i){a.classList.toggle("on",i===cur)});
+}
+addEventListener("scroll",onScroll,{passive:true}); onScroll();
+var mod=document.body.getAttribute("data-mod"), KEY="osf:done:"+mod, n=mod.slice(1);
+function paintDone(){var d=store(KEY)==="1";$("#doneBtn").textContent=d?"✓ Completed: click to undo":"Mark Module "+n+" complete";$("#doneBtn").classList.toggle("primary",!d)}
+$("#doneBtn").onclick=function(){store(KEY,store(KEY)==="1"?"0":"1");paintDone()}; paintDone();
+})();
+function Stepper(opts){
+  var i=0, self=this;
+  this.go=function(n){i=Math.max(0,Math.min(opts.count()-1,n));opts.render(i);paint()};
+  function paint(){
+    var n=opts.count(), d=$(opts.dots); d.innerHTML="";
+    for(var k=0;k<n;k++){var e=document.createElement("i");if(k===i)e.className="on";e.title="Step "+(k+1);(function(k){e.onclick=function(){self.go(k)}})(k);d.appendChild(e)}
+    $(opts.count_el).textContent="step "+(i+1)+" / "+n;
+    $(opts.prev).disabled=i===0; $(opts.next).disabled=i===n-1;
+  }
+  $(opts.prev).onclick=function(){self.go(i-1)}; $(opts.next).onclick=function(){self.go(i+1)}; $(opts.reset).onclick=function(){self.go(0)};
+  var fig=$(opts.fig); fig.tabIndex=0;
+  fig.addEventListener("keydown",function(e){if(/SELECT|INPUT/.test(e.target.tagName))return;if(e.key==="ArrowRight"){self.go(i+1);e.preventDefault()}if(e.key==="ArrowLeft"){self.go(i-1);e.preventDefault()}});
+  this.cur=function(){return i};
+}
+function stateGrid(el,obj,prev){
+  el.innerHTML=Object.keys(obj).map(function(k){var c=prev&&prev[k]!==undefined&&prev[k]!==obj[k]?" class=\"chg\"":"";return "<div"+c+"><span>"+k+"</span><b>"+obj[k]+"</b></div>"}).join("");
+}
+function seg(sel,cb){$$(sel+" button").forEach(function(b){b.onclick=function(){$$(sel+" button").forEach(function(x){x.classList.toggle("on",x===b)});cb(b.dataset.m)}})}
+
+(function(){
+"use strict";
+/* ====================== Fig 2: TCP vs RDMA ====================== */
+var N={
+  aApp:{x:20,y:40,l:["App buffer","sender (user)"]},  aGpu:{x:180,y:40,l:["GPU memory","sender"]},
+  aKer:{x:20,y:120,l:["Socket buffer","sender kernel"]}, aNic:{x:100,y:200,l:["NIC","sender"]},
+  bApp:{x:610,y:40,l:["App buffer","receiver (user)"]}, bGpu:{x:450,y:40,l:["GPU memory","receiver"]},
+  bKer:{x:610,y:120,l:["Socket buffer","receiver kernel"]}, bNic:{x:530,y:200,l:["NIC","receiver"]}
+};
+var E={aApp_aKer:["aApp","aKer"],aKer_aNic:["aKer","aNic"],aApp_aNic:["aApp","aNic"],aGpu_aNic:["aGpu","aNic"],wire:["aNic","bNic"],bNic_bKer:["bNic","bKer"],bKer_bApp:["bKer","bApp"],bNic_bApp:["bNic","bApp"],bNic_bGpu:["bNic","bGpu"]};
+var NT={
+ tcp:{hide:["aGpu","bGpu"],steps:[
+  {on:["aApp"],e:[],t:"send(sock, buf, 1 MB)",d:"A syscall. The sender's thread enters the kernel.",st:{"CPU copies":0,"syscalls":1,"interrupts":0,"remote CPU involved":"–"}},
+  {on:["aApp","aKer"],e:["aApp_aKer"],t:"Copy into kernel socket buffers (CPU)",d:"The kernel copies your 1 MB into socket buffers (skbs). Your buffer is free to reuse immediately, which is why send() is simple to use.",st:{"CPU copies":1,"syscalls":1,"interrupts":0,"remote CPU involved":"–"}},
+  {on:["aKer","aNic"],e:["aKer_aNic"],t:"TCP/IP → driver ring → NIC DMA",d:"TCP builds segments (the NIC's TSO offload does the cutting), the driver posts descriptors, and the NIC DMAs from kernel memory. A completion interrupt later frees the skbs.",st:{"CPU copies":1,"syscalls":1,"interrupts":1,"remote CPU involved":"–"}},
+  {on:["aNic","bNic"],e:["wire"],t:"On the wire",d:"Ethernet frames. ACKs flow back, and congestion control paces the sender.",st:{"CPU copies":1,"syscalls":1,"interrupts":1,"remote CPU involved":"–"}},
+  {on:["bNic","bKer"],e:["bNic_bKer"],t:"Receiver NIC DMAs into kernel ring buffers + interrupt",d:"Packets land in pre-posted kernel buffers. An interrupt (or NAPI polling under load) runs TCP/IP processing in softirq context on some CPU (IRQ affinity!), then queues the data on the socket.",st:{"CPU copies":1,"syscalls":1,"interrupts":2,"remote CPU involved":"yes: softirq"}},
+  {on:["bKer","bApp"],e:["bKer_bApp"],t:"Wake the receiver, recv() copies to user (CPU)",d:"The sleeping receiver thread is woken (scheduler latency), returns from recv(), and the kernel copies the data into its buffer. Totals for 1 MB: 2 CPU copies, 2+ syscalls, several interrupts, context switches, and CPU work on both ends for every byte.",st:{"CPU copies":2,"syscalls":2,"interrupts":"2+","remote CPU involved":"yes: copy + wake"}}
+ ]},
+ rdma:{hide:["aGpu","bGpu","aKer","bKer"],steps:[
+  {on:["aApp","bApp"],e:[],t:"Setup (once): register both buffers",d:"ibv_reg_mr() pins the pages and loads their translations into each NIC. The receiver sends its buffer address + rkey to the sender (over TCP, once). This is the expensive part, done ahead of time.",st:{"CPU copies":0,"syscalls (data path)":0,"interrupts":0,"remote CPU involved":"setup only"}},
+  {on:["aApp","aNic"],e:[],t:"Post an RDMA WRITE: a work request + doorbell",d:"The app writes a work-queue entry (local addr + lkey, remote addr + rkey, 1 MB) into its send queue, which is <i>user</i> memory, and does an MMIO write to the NIC's doorbell. No syscall.",st:{"CPU copies":0,"syscalls (data path)":0,"interrupts":0,"remote CPU involved":"no"}},
+  {on:["aApp","aNic"],e:["aApp_aNic"],t:"Sender NIC DMAs straight from the app buffer",d:"Using the cached translations from registration. The kernel isn't involved, and the CPU isn't copying anything.",st:{"CPU copies":0,"syscalls (data path)":0,"interrupts":0,"remote CPU involved":"no"}},
+  {on:["aNic","bNic"],e:["wire"],t:"On the wire (InfiniBand or RoCE v2)",d:"Reliable connected transport: the NICs handle ordering, acknowledgements and retransmission themselves.",st:{"CPU copies":0,"syscalls (data path)":0,"interrupts":0,"remote CPU involved":"no"}},
+  {on:["bNic","bApp"],e:["bNic_bApp"],t:"Receiver NIC checks the rkey and DMAs into the app buffer",d:"The remote NIC validates the rkey against the registered region and writes directly into it. The receiver's CPU never runs. For a SEND/RECV it would just see a completion.",st:{"CPU copies":0,"syscalls (data path)":0,"interrupts":0,"remote CPU involved":"no"}},
+  {on:["aApp"],e:[],t:"Sender polls its completion queue",d:"A completion entry appears in user memory, and the app (NCCL's proxy thread) spins on it: no interrupt, no wake-up. Totals: 0 copies, 0 data-path syscalls, about 2 µs latency, line rate with almost no CPU.",st:{"CPU copies":0,"syscalls (data path)":0,"interrupts":0,"remote CPU involved":"no"}}
+ ]},
+ gdr:{hide:["aApp","bApp","aKer","bKer"],steps:[
+  {on:["aGpu","bGpu"],e:[],t:"Setup: register GPU memory with the NIC",d:"With nvidia-peermem (or dma-buf), ibv_reg_mr() on a cudaMalloc pointer gets the GPU's physical (BAR) pages. GPU memory is pinned by nature, but the GPU driver must agree to expose it. Not supported on DGX Spark.",st:{"CPU copies":0,"host DRAM passes":0,"syscalls (data path)":0,"remote CPU involved":"setup only"}},
+  {on:["aGpu","aNic"],e:["aGpu_aNic"],t:"NIC reads straight from sender GPU memory",d:"A PCIe peer-to-peer read through the shared PCIe switch (PIX/PXB). If GPU and NIC are SYS-distant, this is slow or disabled, so NCCL stages through host memory instead.",st:{"CPU copies":0,"host DRAM passes":0,"syscalls (data path)":0,"remote CPU involved":"no"}},
+  {on:["aNic","bNic"],e:["wire"],t:"On the wire",d:"Same RDMA transport.",st:{"CPU copies":0,"host DRAM passes":0,"syscalls (data path)":0,"remote CPU involved":"no"}},
+  {on:["bNic","bGpu"],e:["bNic_bGpu"],t:"Remote NIC writes straight into receiver GPU memory",d:"No host memory on either side. This is the path behind NCCL's 'GDRDMA' log tag, and the reason NIC-to-GPU PCIe topology matters (criterion #3).",st:{"CPU copies":0,"host DRAM passes":0,"syscalls (data path)":0,"remote CPU involved":"no"}}
+ ]}
+};
+var ntMode="tcp", ntPrev=null, W=130, H=50;
+function ntDraw(){
+  var h='<rect class="zone" x="8" y="22" width="320" height="236" rx="10"/><rect class="zone" x="432" y="22" width="320" height="236" rx="10"/>';
+  h+='<text x="16" y="16" font-size="11" class="t-mute">sender node</text><text x="440" y="16" font-size="11" class="t-mute">receiver node</text>';
+  function c(n){return {x:N[n].x+W/2,y:N[n].y+H/2}}
+  Object.keys(E).forEach(function(k){var a=c(E[k][0]),b=c(E[k][1]),d;
+    if(k==="wire")d="M"+(N.aNic.x+W)+" "+a.y+" L"+N.bNic.x+" "+b.y;
+    else d="M"+a.x+" "+a.y+" L"+b.x+" "+b.y;
+    h+='<path class="edge" id="ne_'+k+'" d="'+d+'"/>'});
+  Object.keys(N).forEach(function(n){var p=N[n];h+='<g class="node" id="nn_'+n+'"><rect x="'+p.x+'" y="'+p.y+'" width="'+W+'" height="'+H+'" rx="7"/><text x="'+(p.x+W/2)+'" y="'+(p.y+21)+'" text-anchor="middle" font-size="12.5" font-weight="600">'+p.l[0]+'</text><text x="'+(p.x+W/2)+'" y="'+(p.y+38)+'" text-anchor="middle" font-size="10.5" class="t-mute">'+p.l[1]+'</text></g>'});
+  $("#ntSvg").innerHTML=h;
+}
+var nt=new Stepper({fig:"#nt",prev:"#ntPrev",next:"#ntNext",reset:"#ntReset",dots:"#ntDots",count_el:"#ntCount",count:function(){return NT[ntMode].steps.length},render:function(i){
+  var m=NT[ntMode], s=m.steps[i], seenN={}, seenE={}, used={};
+  for(var k=0;k<i;k++){m.steps[k].on.forEach(function(n){seenN[n]=1});m.steps[k].e.forEach(function(e){seenE[e]=1})}
+  m.steps.forEach(function(st){st.e.forEach(function(e){used[e]=1})});
+  Object.keys(N).forEach(function(n){$("#nn_"+n).setAttribute("class","node"+(s.on.indexOf(n)>=0?" on":seenN[n]?" done":"")+(m.hide.indexOf(n)>=0?" off":""))});
+  Object.keys(E).forEach(function(e){$("#ne_"+e).setAttribute("class","edge"+(s.e.indexOf(e)>=0?" on":seenE[e]?" done":"")+(used[e]?"":" off"))});
+  $("#ntNarr").innerHTML="<h4>"+s.t+"</h4><p>"+s.d+"</p>"; stateGrid($("#ntState"),s.st,ntPrev); ntPrev=s.st;
+}});
+seg("#ntMode",function(m){ntMode=m;ntPrev=null;nt.go(0)});
+ntDraw(); nt.go(0);
+
+/* ====================== Fig 3: debug-this-container quiz ====================== */
+var QZ=[
+ {sym:"Single-node 8-GPU training in Docker. Works with num_workers=0, dies within a minute with num_workers=8.",log:"ERROR: Unexpected bus error encountered in worker. This might be caused by insufficient\nshared memory (shm).\nRuntimeError: DataLoader worker (pid 2219) is killed by signal: Bus error.",opts:["The GPU driver in the container is older than the host's","/dev/shm is Docker's 64 MiB default; workers pass batches through it","The cgroup memory limit is too low","Python 3.14 changed the start method"],a:1,ex:"Workers hand each batch to the main process through shared memory (files in /dev/shm). A tmpfs write past its size isn't a write error: touching a page of the mapped file that can't be backed raises SIGBUS. Fix: <code>--ipc=host</code> or <code>--shm-size=16g</code> (Kubernetes: a memory-backed emptyDir at /dev/shm). The drill's <code>m4_container_check.sh</code> reproduces it: the 128 MiB write fails in a default container."},
+ {sym:"Multi-node job on InfiniBand. Inside the container, init fails or falls back; on bare metal it works.",log:"NCCL WARN Call to ibv_reg_mr failed with error Cannot allocate memory\nNCCL WARN NET/IB : Unable to register memory\nNCCL INFO NET/Socket : Using [0]eth0:10.0.3.12<0>",opts:["The NIC firmware is too old","Too little GPU memory for NCCL buffers","The locked-memory limit (ulimit -l) is too small to pin buffers","NCCL_IB_HCA names the wrong device"],a:2,ex:"Registration pins pages, and pinning is capped by RLIMIT_MEMLOCK. Docker inherits the daemon's limit (8 MiB on your box). Fix: <code>--ulimit memlock=-1</code> (Kubernetes: set it in the container runtime config or with an init wrapper), plus <code>--cap-add=IPC_LOCK</code>. Verify inside the container with <code>ulimit -l</code>. If it's already unlimited and registration still fails, look at kernel or driver issues (one DGX Spark kernel regression produced exactly this)."},
+ {sym:"Multi-node all-reduce bandwidth is ~3 GB/s instead of ~45 GB/s. No errors anywhere.",log:"NCCL INFO NET/IB : No device found.\nNCCL INFO NET/Socket : Using [0]eth0:172.17.0.3<0>\nNCCL INFO Using network Socket",opts:["The RDMA devices and host netdevs aren't visible in the container, so NCCL silently uses TCP","NVLink is disabled","The training script uses gloo instead of nccl","Jumbo frames aren't enabled"],a:0,ex:"NCCL found no <code>/dev/infiniband/uverbs*</code> devices, so it fell back to the socket transport over the Docker bridge. Fix: <code>--device=/dev/infiniband</code> (or the RDMA device plugin), <code>--network=host</code> for RoCE so the host's RDMA netdevs and GIDs are visible, and memlock as above. Always grep the init log for <code>NET/IB</code> vs <code>NET/Socket</code>."},
+ {sym:"Rendezvous hangs for minutes at startup, then times out. Each node can ping the others' hostnames.",log:"NCCL INFO Bootstrap : Using docker0:172.17.0.1<0>\nNCCL WARN socket connect to 172.17.0.1<43913> failed: Connection refused\n[E ProcessGroupNCCL] ... Watchdog caught collective operation timeout",opts:["The firewall blocks NVLink","NCCL picked docker0's 172.17.x address for bootstrap, which isn't reachable from other nodes","The GPUs are in exclusive-process mode","The NCCL versions on the nodes differ"],a:1,ex:"NCCL's bootstrap uses TCP on an automatically chosen interface, and on hosts with Docker that's sometimes <code>docker0</code>. Every node then advertises 172.17.0.1, which is each node's own bridge. Fix: <code>NCCL_SOCKET_IFNAME=ib0</code> (or your fabric NIC, e.g. <code>=^docker,lo</code> to exclude), and the same for <code>GLOO_SOCKET_IFNAME</code> / the torchrun rendezvous address."},
+ {sym:"Same image, same GPUs: step time is 2.5× slower under Kubernetes than with docker run. GPU utilization is a sawtooth: bursts, then 30–50 ms of nothing.",log:"$ cat /sys/fs/cgroup/cpu.max\n800000 100000\n$ grep throttled /sys/fs/cgroup/cpu.stat\nnr_throttled 18423\nthrottled_usec 913344012",opts:["The CPU quota (8 CPUs' worth) is used up early in each 100 ms period and the whole container is throttled","The pod was scheduled on a node with slower GPUs","The NCCL proxy thread is pinned to the wrong NUMA node","THP is disabled in the pod"],a:0,ex:"<code>limits.cpu: 8</code> became a CFS bandwidth quota: 800 ms of CPU per 100 ms period across <i>all</i> threads. DataLoader workers and OpenMP pools burn it quickly, then every thread, including the launch thread, is frozen until the next period, and the GPU drains. Fix: integer CPU requests = limits with the static CPU manager (exclusive cores, no quota), or no CPU limit; reduce OMP threads and workers."},
+ {sym:"8 ranks on one node load a 140 GB checkpoint. The pod is killed during loading, exit code 137, and nothing useful appears in the Python log.",log:"$ dmesg | tail\nMemory cgroup out of memory: Killed process 31337 (python) total-vm:... anon-rss:61203472kB\n$ cat /sys/fs/cgroup/memory.max\n274877906944",opts:["A GPU Xid error killed the process","Each rank torch.load()s the full checkpoint into private memory: 8× copies exceed memory.max","The page cache leaked","/dev/shm is full"],a:1,ex:"137 = 128 + SIGKILL, from the OOM killer. Eight ranks each materializing the whole checkpoint in anonymous memory need ~8 × 140 GB. Fix: mmap-based loading (<code>torch.load(mmap=True)</code>, safetensors), so the page cache holds one shared copy, plus loading only each rank's shard and meta-device init with <code>assign=True</code>. Note that page cache is charged to the cgroup too, but it's reclaimable; anonymous copies aren't."},
+ {sym:"The container starts, but torch.cuda.is_available() is False, while nvidia-smi works on the host.",log:">>> torch.cuda.is_available()\nFalse\nUserWarning: CUDA initialization: Found no NVIDIA driver on your system.\n$ ls /dev/nvidia*\nls: cannot access '/dev/nvidia*': No such file or directory",opts:["The PyTorch build is CPU-only","The container wasn't started with GPU access (--gpus / CDI), so no device nodes or driver libraries were injected","CUDA_VISIBLE_DEVICES is empty","The host GPUs are in MIG mode"],a:1,ex:"The NVIDIA Container Toolkit injects <code>/dev/nvidia*</code> and the host's <code>libcuda.so</code> only when asked (<code>--gpus all</code>, a CDI device, or the Kubernetes device plugin's <code>nvidia.com/gpu</code> resource). No device nodes means no driver. (A CPU-only wheel would print a different message: check <code>torch.version.cuda</code>.)"}
+];
+var qzAns={};
+function qzScore(){var n=0,c=0;Object.keys(qzAns).forEach(function(k){n++;if(qzAns[k]===QZ[k].a)c++});$("#qzScore").textContent=n?("score "+c+" / "+n+" answered"):""}
+var qz=new Stepper({fig:"#qz",prev:"#qzPrev",next:"#qzNext",reset:"#qzReset",dots:"#qzDots",count_el:"#qzCount",count:function(){return QZ.length},render:function(i){
+  var q=QZ[i], h='<div class="narr" style="margin-top:0"><h4>Scenario '+(i+1)+'</h4><p>'+q.sym+'</p></div><pre><code>'+q.log.replace(/&/g,"&amp;").replace(/</g,"&lt;")+'</code></pre><div class="opts">';
+  q.opts.forEach(function(o,k){var cls="";if(qzAns[i]!==undefined){if(k===q.a)cls=" right";else if(k===qzAns[i])cls=" wrong"}h+='<button class="opt'+cls+'" data-k="'+k+'">'+String.fromCharCode(65+k)+'. '+o+'</button>'});
+  h+='</div><div class="reveal'+(qzAns[i]!==undefined?" show":"")+'"><b>'+(qzAns[i]===q.a?"Correct. ":qzAns[i]!==undefined?"Not quite. ":"")+'</b>'+q.ex+'</div>';
+  $("#qzBody").innerHTML=h;
+  $$("#qzBody .opt").forEach(function(b){b.onclick=function(){if(qzAns[i]===undefined){qzAns[i]=+b.dataset.k;qzScore();qz.go(i)}}});
+}});
+$("#qzReset").addEventListener("click",function(){qzAns={};qzScore();qz.go(0)});
+qz.go(0);
+})();
+</script>
+</body>
+</html>

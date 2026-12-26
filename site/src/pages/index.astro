@@ -1,0 +1,9 @@
+---
+import Base from '../layouts/Base.astro';
+import HomeList from '../components/HomeList.astro';
+import { page } from '../lib/paging';
+const { posts, pages } = await page(1);
+---
+<Base title="Kapil Sharma">
+  <HomeList posts={posts} page={1} pages={pages} />
+</Base>

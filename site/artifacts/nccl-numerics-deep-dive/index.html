@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>NCCL Numerics Deep Dive</title>
+<meta name="claude:search" content="A technical article about the bitwise results of NCCL reductions. It explains which bits NCCL guarantees, how Ring, Tree, NVLS, CollNet, and symmetric kernels order and round additions, and which environment variables change the result. It has measured data, an order explorer, and 12 puzzles. Other names: determinism, reproducibility, floating point, BF16, NCCL_ALGO.">
+<meta name="description" content="Which bits NCCL guarantees, where each algorithm adds and rounds, and which settings change the result. With measured data, an order explorer, and 12 puzzles.">
+<style>:root {
+  /* ai-systems-notes design system */
+  --bg: #f6f4ee; --paper: #fffdf8; --ink: #1d1f23; --ink2: #4a4e57; --mute: #7b808a;
+  --line: #d9d4c7; --line2: #e9e5da; --accent: #c2410c; --accent-soft: #fbe6da;
+  --cool: #0e7490; --cool-soft: #d8eef2; --ok: #3f7d20; --ok-soft: #e3f0d8;
+  --code-bg: #f0ece2; --shadow: 0 1px 0 rgba(0,0,0,.04), 0 6px 24px -12px rgba(0,0,0,.18);
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --host: #9A5A06; --host-soft: #FAEEDB;
+  --dist: #0D7066; --dist-soft: #DCF0EC;
+  --warn: #A23B1A;
+  --surface: var(--paper); --sunk: var(--bg); --muted: var(--mute);
+  --line-strong: var(--line); --body: var(--sans); --display: var(--sans);
+}
+[data-theme="dark"] {
+  --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+  --line: #33373e; --line2: #262a30; --accent: #ff8a4c; --accent-soft: #3a2418;
+  --cool: #4cc3d9; --cool-soft: #14323a; --ok: #8fcf6a; --ok-soft: #1c2a14; --code-bg: #20242a;
+  --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  --host: #E7A64A; --host-soft: #2E2310; --dist: #52CDBD; --dist-soft: #0E2A27; --warn: #F08A68;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+  --bg: #121417; --paper: #191c20; --ink: #e7e5df; --ink2: #b4b6bb; --mute: #858a93;
+  --line: #33373e; --line2: #262a30; --accent: #ff8a4c; --accent-soft: #3a2418;
+  --cool: #4cc3d9; --cool-soft: #14323a; --ok: #8fcf6a; --ok-soft: #1c2a14; --code-bg: #20242a;
+  --shadow: 0 1px 0 rgba(0,0,0,.3), 0 6px 24px -12px rgba(0,0,0,.6);
+  --host: #E7A64A; --host-soft: #2E2310; --dist: #52CDBD; --dist-soft: #0E2A27; --warn: #F08A68;
+  color-scheme: dark;
+  }
+}
+html{scroll-padding-top:56px}
+/* ── site nav ──────────────────────────────────────────────────────────── */
+.top{position:sticky;top:0;z-index:30;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line2);margin:0 calc(-1 * max(16px, env(safe-area-inset-left, 0px)))}
+.top .in{max-width:1240px;margin:0 auto;padding:8px 20px;display:flex;align-items:center;gap:12px;font-size:.875rem;font-family:var(--sans)}
+.top a{text-decoration:none;color:var(--mute);transition:color .15s}
+.top a:hover{color:var(--accent)}
+.top .sp{flex:1}
+.top .page-title{color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.top .sep-dot{color:var(--line)}
+.top .btn{border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;padding:5px 11px;font-size:.84rem;cursor:pointer;font-family:var(--sans);white-space:nowrap}
+.top .btn:hover{border-color:var(--accent)}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg); color: var(--ink);
+  font-family: var(--body); font-size: 16px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.shell { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: 1fr; gap: 48px; padding-block: 40px 96px; }
+@media (min-width: 1100px) { .shell { grid-template-columns: 210px minmax(0, 1fr); } }
+
+nav.index { display: none; }
+@media (min-width: 1100px) {
+  nav.index { display: block; position: sticky; top: 72px; align-self: start; font-size: 13.5px; }
+  nav.index ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; counter-reset: s; }
+  nav.index li { counter-increment: s; }
+  nav.index a { display: grid; grid-template-columns: 26px 1fr; padding: 5px 8px; border-radius: 4px; color: var(--muted); text-decoration: none; }
+  nav.index a::before { content: counter(s, decimal-leading-zero); font-family: var(--mono); font-size: 11.5px; padding-top: 1px; }
+  nav.index a:hover, nav.index a:focus-visible { color: var(--ink); background: var(--paper); }
+  nav.index .nav-head { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 10px 8px; }
+}
+
+main { min-width: 0; }
+/* Text has the same width as the figures and tables. Wide lines get larger type. */
+@media (min-width: 900px) { .prose, ul.plain, ol.plain { font-size: 17px; line-height: 1.65; } }
+h1, h2, h3 { font-family: var(--display); text-wrap: balance; line-height: 1.15; margin: 0; }
+h1 { font-size: clamp(2.2rem, 5vw, 3.4rem); font-weight: 700; letter-spacing: -0.01em; }
+h2 { font-size: 1.75rem; font-weight: 600; }
+h3 { font-size: 1.15rem; font-weight: 600; margin-top: 10px; }
+p { margin: 0; }
+section { display: grid; gap: 18px; padding-top: 64px; scroll-margin-top: 56px; }
+.eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: .06em; color: var(--muted); text-transform: uppercase; }
+.eyebrow b { color: var(--accent); font-weight: 600; }
+.lede { font-size: 1.12rem; color: var(--ink); }
+a { color: var(--accent); text-underline-offset: 3px; }
+code, .mono { font-family: var(--mono); font-size: .88em; }
+:not(pre) > code { background: var(--code-bg); padding: 1px 5px; border-radius: 3px; overflow-wrap: anywhere; }
+ul.plain, ol.plain { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; }
+
+header.hero { display: grid; gap: 16px; }
+.meta-row { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13.5px; color: var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.sw { width: 14px; height: 14px; border-radius: 3px; border: 1.5px solid; display: inline-block; }
+.sw.dev { background: var(--accent-soft); border-color: var(--accent); }
+.sw.host { background: var(--host-soft); border-color: var(--host); }
+.sw.dist { background: var(--dist-soft); border-color: var(--dist); }
+.sw.cpu { background: var(--surface); border-color: var(--line-strong); }
+
+/* figures */
+figure.fig { margin: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px 18px 14px; display: grid; gap: 12px; color: var(--ink); }
+.fig .scroll { overflow-x: auto; }
+.fig svg { display: block; width: 100%; min-width: 760px; height: auto; }
+.fig figcaption { font-size: 13.5px; color: var(--muted); }
+.fig figcaption b { color: var(--ink); font-weight: 600; }
+svg text { font-family: var(--mono); fill: var(--ink); font-size: 12px; white-space: pre; }
+svg .ts { font-size: 10.5px; fill: var(--muted); }
+svg .tb { font-weight: 600; font-size: 12.5px; }
+svg .ti { font-size: 11px; }
+svg .lane { font-size: 10.5px; letter-spacing: .08em; fill: var(--muted); }
+.bx { fill: var(--surface); stroke: var(--line-strong); stroke-width: 1.2; }
+.bx2 { fill: var(--sunk); stroke: var(--line-strong); stroke-width: 1.2; }
+.acc { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.5; }
+.hst { fill: var(--host-soft); stroke: var(--host); stroke-width: 1.5; }
+.dst { fill: var(--dist-soft); stroke: var(--dist); stroke-width: 1.5; }
+.cl { fill: var(--cool-soft); stroke: var(--cool); stroke-width: 1.5; }
+.e { stroke: var(--ink); stroke-width: 1.3; fill: none; }
+.e.a { stroke: var(--accent); stroke-width: 1.8; }
+.e.h { stroke: var(--host); stroke-width: 1.6; }
+.e.d { stroke: var(--dist); stroke-width: 1.6; }
+.e.c { stroke: var(--cool); stroke-width: 1.6; }
+.e.dash { stroke-dasharray: 4 4; stroke: var(--mute); }
+.e.w { stroke: var(--warn); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.life { stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 3 4; }
+.rule { stroke: var(--line); stroke-width: 1; }
+.mk { fill: var(--ink); } .mk-a { fill: var(--accent); } .mk-h { fill: var(--host); } .mk-d { fill: var(--dist); } .mk-c { fill: var(--cool); } .mk-m { fill: var(--mute); }
+.ta { fill: var(--accent) !important; } .th { fill: var(--host) !important; } .td { fill: var(--dist) !important; } .tw { fill: var(--warn) !important; } .tc { fill: var(--cool) !important; }
+
+/* tables */
+.tbl { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 14px; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+th { font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 500; background: var(--sunk); white-space: nowrap; }
+td code { white-space: nowrap; }
+td.wrap code { white-space: normal; }
+
+/* notes */
+.notes { display: grid; gap: 10px; }
+.note { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; font-size: 14.5px; }
+.note .tag { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; font-weight: 600; padding-top: 3px; color: var(--muted); }
+.note.caution { border-left: 3px solid var(--warn); }
+.note.caution .tag { color: var(--warn); }
+.note.info { border-left: 3px solid var(--accent); }
+.note.info .tag { color: var(--accent); }
+@media (max-width: 520px) { .note { grid-template-columns: 1fr; gap: 4px; } }
+
+/* code */
+.code { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.code .bar { display: flex; justify-content: space-between; gap: 12px; padding: 7px 12px; border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.code pre { margin: 0; padding: 14px 16px; overflow-x: auto; font-family: var(--mono); font-size: 13px; line-height: 1.55; color: var(--ink); }
+.code .c { color: var(--muted); }
+.code .k { color: var(--accent); }
+.code .s { color: var(--cool); }
+.code .bar { flex-wrap: wrap; align-items: center; }
+.code .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.code .tab, .code .copy { font: inherit; font-size: 11.5px; line-height: 1.5; background: none; border: 1px solid transparent; border-radius: 5px; padding: 1px 8px; color: var(--muted); cursor: pointer; }
+.code .tab:hover, .code .copy:hover { color: var(--ink); }
+.code .tab[aria-selected="true"] { color: var(--accent); border-color: var(--line); background: var(--surface); }
+.code .copy { border-color: var(--line); margin-left: 6px; }
+.code .lang { padding: 1px 2px; }
+.code pre[hidden] { display: none; }
+.meas td:nth-child(2), .meas td:nth-child(3) { font-family: var(--mono); white-space: nowrap; }
+
+/* procedure steps */
+.steps { counter-reset: st; list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.steps li { counter-increment: st; display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 10px; align-items: baseline; font-size: 15px; }
+.steps li::before { content: counter(st); font-family: var(--mono); font-size: 12px; color: var(--accent); font-weight: 600; text-align: right; }
+.steps li .src { font-family: var(--mono); font-size: 11.5px; color: var(--muted); margin-left: 6px; }
+
+/* lifecycle stepper */
+.stepper { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 14px; }
+.stepper .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { font: 500 13px var(--mono); padding: 5px 11px; border-radius: 999px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
+.chip:hover { border-color: var(--ink2); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chip:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stepper .lbl { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-right: 4px; }
+.flags { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.flag { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-family: var(--mono); font-size: 12.5px; display: grid; gap: 2px; transition: background .15s, border-color .15s; }
+.flag .v { font-size: 13.5px; font-weight: 600; color: var(--mute); }
+.flag.on { background: var(--accent-soft); border-color: var(--accent); }
+.flag.on .v { color: var(--accent); }
+.flag.chg { box-shadow: 0 0 0 2px var(--accent); }
+.stepper .desc { font-size: 14.5px; display: grid; gap: 6px; }
+.stepper .desc .api { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.stepper .ctl { display: flex; gap: 8px; }
+.stepper .ctl button { font: 500 13px var(--sans); padding: 5px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); cursor: pointer; }
+.stepper .ctl button:disabled { opacity: .45; cursor: default; }
+
+footer.foot { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 8px 18px; }
+
+/* deep-dive additions */
+.mk-w { fill: var(--warn); }
+.e.dashx { stroke-dasharray: 4 3; }
+input[type=range] { accent-color: var(--accent); width: min(320px, 100%); }
+.ts-note { font-size: 12.5px; color: var(--muted); }
+.out3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.out3 .o { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; display: grid; gap: 2px; }
+.out3 .o .k { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+.out3 .o .v { font-family: var(--mono); font-size: 20px; font-weight: 600; }
+.out3 .o .r { font-size: 12.5px; color: var(--ink2); }
+.out3 .o.hst { background: var(--host-soft); border-color: var(--host); }
+.out3 .o.dst { background: var(--dist-soft); border-color: var(--dist); }
+.out3 .o.acc { background: var(--accent-soft); border-color: var(--accent); }
+.simout { border: 1px solid var(--line); border-left-width: 3px; border-radius: 6px; padding: 10px 14px; display: grid; gap: 4px; font-size: 14.5px; }
+.simout b { font-family: var(--mono); font-size: 13px; }
+.simout .api { font-family: var(--mono); font-size: 12.5px; color: var(--ink2); }
+.simout.ok { border-left-color: var(--ok); } .simout.ok b { color: var(--ok); }
+.simout.bad { border-left-color: var(--warn); } .simout.bad b { color: var(--warn); }
+.simout.warn { border-left-color: var(--host); } .simout.warn b { color: var(--host); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; }
+ul.refs { gap: 8px; font-size: 14.5px; }
+ul.refs b { font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 600; }
+
+/* RDMA page additions */
+:root { --s1: #c2410c; --s2: #0284c7; --s3: #7c3aed; --s4: #4d7c0f; }
+[data-theme="dark"] { --s1: #ea6a2c; --s2: #2396ad; --s3: #a07af0; --s4: #7fa832; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --s1: #ea6a2c; --s2: #2396ad; --s3: #a07af0; --s4: #7fa832; } }
+.sw.net { background: var(--cool-soft); border-color: var(--cool); }
+.scroll { overflow-x: auto; }
+.fig-in svg { display: block; width: 100%; min-width: 700px; height: auto; }
+a.cite { font-family: var(--mono); font-size: 11px; text-decoration: none; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; white-space: nowrap; }
+a.cite:hover { color: var(--accent); border-color: var(--accent); }
+.code pre { white-space: pre; }
+.steps li { display: block; position: relative; padding-left: 40px; }
+.steps li::before { position: absolute; left: 0; top: 3px; width: 30px; }
+.steps, ul.plain { font-size: 16px; }
+nav.index { max-height: calc(100vh - 90px); overflow-y: auto; }
+nav.index a.on { color: var(--ink); background: var(--paper); }
+td:first-child { min-width: 120px; }
+#gt td:last-child { font-size: 13px; white-space: nowrap; }
+#gq { font: 15px var(--sans); padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); width: min(420px, 100%); }
+#gn { align-self: center; color: var(--muted); }
+.stepper .row .chips { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.stepper .row .lbl { min-width: 170px; }
+/* flow */
+.dim { opacity: .38; } .hot rect { stroke-width: 3; }
+#flowSvg g, #simSvg g { transition: opacity .15s; }
+.desc .cost { font-family: var(--mono); font-size: 12.5px; color: var(--ink2); }
+#cOut { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); }
+#eSvg .ti { paint-order: stroke; stroke: var(--paper); stroke-width: 4px; }
+/* charts */
+.viz { background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 16px 18px; display: grid; gap: 10px; position: relative; min-width: 0; }
+.viz .vt { font-weight: 600; } .viz .vs { font-size: 13.5px; color: var(--muted); }
+.viz .lg { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13.5px; color: var(--ink2); }
+.viz .lg i { display: inline-block; width: 18px; height: 0; border-top: 3px solid; vertical-align: middle; margin-right: 7px; }
+.viz .lg i.ref { border-top: 2px dashed var(--ink2); }
+.viz svg { display: block; width: 100%; min-width: 560px; height: auto; }
+.viz svg text { font-family: var(--sans); font-size: 12px; fill: var(--ink2); }
+.viz svg .dl { font-weight: 600; fill: var(--ink); }
+.viz .tip { position: absolute; pointer-events: none; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow); padding: 8px 10px; font-size: 12.5px; min-width: 190px; z-index: 5; display: none; }
+.viz .tip div { display: flex; justify-content: space-between; gap: 14px; } .viz .tip b { font-family: var(--mono); font-weight: 600; }
+.viz .tip i { display: inline-block; width: 10px; border-top: 3px solid; vertical-align: middle; margin-right: 6px; }
+.viz summary { cursor: pointer; font-size: 13px; color: var(--muted); } .viz details .tbl { margin-top: 8px; }
+/* quiz */
+.qbar { position: sticky; top: 48px; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; font-size: 14px; }
+.qbar progress { flex: 1; min-width: 100px; accent-color: var(--accent); height: 8px; }
+.qg { margin-top: 18px; }
+.q { background: var(--paper); border: 1px solid var(--line); border-left-width: 3px; border-radius: 8px; padding: 16px 18px; display: grid; gap: 12px; scroll-margin-top: 120px; min-width: 0; }
+.q.ok { border-left-color: var(--ok); } .q.no { border-left-color: var(--warn); }
+.qh { display: grid; grid-template-columns: 30px minmax(0,1fr); gap: 8px; }
+.qn { font: 600 13px var(--mono); color: var(--accent); padding-top: 3px; }
+.opts { display: grid; gap: 6px; }
+.opt { display: grid; grid-template-columns: 22px minmax(0,1fr); gap: 8px; text-align: left; font: 15px/1.45 var(--sans); padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); cursor: pointer; }
+.opt b { font: 600 12.5px/1.75 var(--mono); color: var(--muted); }
+.opt:hover:not(:disabled) { border-color: var(--ink2); } .opt:disabled { cursor: default; opacity: 1; color: var(--ink); }
+.opt.right { border-color: var(--ok); background: var(--ok-soft); } .opt.wrong { border-color: var(--warn); }
+.opt.right b::after { content: " ✓"; color: var(--ok); } .opt.wrong b::after { content: " ✗"; color: var(--warn); }
+.opt:focus-visible, .numf input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.numf { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.numf input { font: 15px var(--mono); width: 130px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); }
+.ans { border-top: 1px solid var(--line); padding-top: 10px; display: grid; gap: 6px; font-size: 15px; } .ans[hidden] { display: none; }
+.q.ok .verdict { color: var(--ok); } .q.no .verdict { color: var(--warn); }
+@media (max-width: 600px) { .qbar { position: static; } .stepper .row .lbl { min-width: 100%; } }
+@media print { .qbar, .top, nav.index { display: none; } }
+
+/* NCCL page additions */
+.pkey { display: flex; flex-wrap: wrap; gap: 8px 28px; border-top: 1px solid var(--line2); padding-top: 12px; font-size: 14px; line-height: 1.45; color: var(--ink2); } .pkey div { display: flex; gap: 9px; align-items: center; } .pkey b { color: var(--ink); } .fig .pkey svg { flex: none; min-width: 0; margin: 0; }
+#collFig svg, #mathFig svg { min-width: 0; } .pill { fill: var(--paper); stroke: var(--line); stroke-width: 1.2; } .pill.on { fill: var(--accent-soft); stroke: var(--accent); } #collK { display: flex; flex-wrap: wrap; gap: 12px 36px; border-top: 1px solid var(--line2); padding-top: 12px; } #collK b { display: block; font-size: 13.5px; font-weight: 600; margin-bottom: 4px; } svg .cv { font-weight: 600; } svg .ex { font-weight: 600; } svg .cb { font-weight: 600; fill: var(--paper); }
+.ahead { display: flex; gap: 10px 14px; align-items: flex-start; }
+.acap { flex: 1; min-width: 0; min-height: 3.1em; font-size: 15px; line-height: 1.5; }
+.acap b { font: 600 12.5px var(--mono); color: var(--accent); margin-right: 8px; }
+.fig .acap b { font: inherit; font-weight: 600; color: var(--ink); margin: 0; }
+.abar { display: flex; gap: 4px; padding-top: 13px; }
+.abar i { width: 20px; height: 4px; border-radius: 2px; background: var(--line); }
+.abar i.done { background: var(--mute); } .abar i.now { background: var(--accent); }
+.pbtn { flex: none; min-width: 92px; white-space: nowrap; }
+.an svg .tb { font-size: 12.5px; } .an svg .bh { font-size: 10.5px; fill: var(--muted); }
+.an.nar svg, #p2pFig svg, .fig.nf svg { min-width: 0; max-width: 610px; margin: 0 auto; display: block; }
+.gpu { fill: var(--paper); stroke: var(--ink2); stroke-width: 1.3; }
+.frame { fill: var(--sunk); stroke: var(--line); stroke-width: 1.2; }
+.cell { fill: var(--paper); stroke: var(--line); stroke-width: 1.2; }
+.full { fill: color-mix(in srgb, var(--s2) 45%, var(--paper)); } .part { fill: color-mix(in srgb, var(--s1) 38%, var(--paper)); }
+svg .cn { font-size: 10.5px; fill: var(--ink); } svg .cn.off { fill: var(--mute); opacity: .7; }
+.lk { stroke: var(--mute); stroke-width: 1.2; fill: none; opacity: .65; } .lk.on { stroke: var(--cool); stroke-width: 1.8; opacity: 1; }
+.tok .cell { stroke: var(--ink); stroke-width: 1.4; }
+.fresh { fill: none; stroke: var(--ink); stroke-width: 1.8; }
+.pd { fill: var(--s1); } .pf { fill: var(--s2); } .pb { fill: color-mix(in srgb, var(--s1) 25%, var(--paper)); stroke: var(--s1); stroke-dasharray: 3 2; }
+#cmp { grid-template-columns: minmax(0, 1fr); } #cmp > * { min-width: 0; } #cmpB td { white-space: nowrap; }
+.cmpl { font-size: 14px; font-weight: 600; } #cmpT { width: 100%; box-sizing: border-box; font: 12.5px/1.5 var(--mono); padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); white-space: pre; overflow: auto; resize: vertical; } .cmpw { max-height: 420px; overflow: auto; } #cmpM { margin: 0; }
+.mx { gap: 12px; } .mctl { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; } .mctl .pbtn { margin-left: auto; }
+.mctl select { font: 14px var(--sans); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); color: var(--ink); margin-left: 6px; max-width: 100%; }
+.chips { display: inline-flex; flex-wrap: wrap; gap: 6px; } .chip:disabled { opacity: .45; cursor: not-allowed; }
+.mx svg { min-width: 640px; } #mxS { cursor: crosshair; } .grid { stroke: var(--line2); stroke-width: 1; } .cross { stroke: var(--ink2); stroke-width: 1.2; stroke-dasharray: 3 3; }
+#mxD { stroke: var(--paper); stroke-width: 2; }
+#mxL { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13.5px; color: var(--ink2); } #mxL span { display: inline-flex; align-items: center; gap: 6px; } #mxL svg { min-width: 0; width: 30px; height: 10px; flex: none; }
+.msz { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; font-size: 15px; } .msz #mxV { font-family: var(--mono); min-width: 72px; } #mxW { color: var(--ink2); } #mxW b { font-family: var(--mono); font-size: 14px; color: var(--ink); }
+#mxR { display: grid; gap: 5px; align-content: start; }
+.mr { display: grid; grid-template-columns: minmax(0, 170px) minmax(0, 1fr) 78px; gap: 10px; align-items: center; font: 13px var(--mono); color: var(--ink2); } .mr.win { color: var(--ink); font-weight: 600; }
+.mb { background: var(--sunk); border-radius: 3px; height: 14px; } .mb i { display: block; height: 14px; border-radius: 0 4px 4px 0; opacity: .55; min-width: 2px; } .win .mb i { opacity: 1; } .mv { text-align: right; } .mn { overflow-wrap: anywhere; }
+td.wrap { min-width: 130px; } td.wrap code { overflow-wrap: normal; }
+@media (max-width: 600px) { .ahead { flex-wrap: wrap; } .acap { flex-basis: 100%; min-height: 4.6em; } .abar { flex: 1; } .mr { grid-template-columns: minmax(0, 112px) minmax(0, 1fr) 70px; font-size: 12px; } .fig { padding: 14px 12px; } }
+
+/* network engine page additions */
+.pc { fill: var(--s4); } .gone { fill: var(--sunk); stroke: var(--line2); stroke-width: 1; stroke-dasharray: 3 3; } .cpb { fill: var(--cool-soft); stroke: var(--cool); }
+.part2 { fill: color-mix(in srgb, var(--s1) 34%, var(--paper)); stroke: var(--line); } .full2 { fill: color-mix(in srgb, var(--s2) 40%, var(--paper)); stroke: var(--line); }
+svg .cv { font-size: 15px; font-weight: 600; } svg .lnn { font-size: 11.5px; font-weight: 600; fill: var(--paper); } .fig .pkey svg { width: 20px; height: 20px; } .fig .pkey svg[width="30"] { width: 30px; } svg .ts2 { font-size: 10.5px; fill: var(--ink); font-weight: 600; }
+.hb { display: flex; gap: 1px; } .hb i { border-radius: 2px; opacity: 1; } #hBars { display: grid; gap: 6px; } #hBars .mr { color: var(--ink); }
+.fig .scroll { position: relative; } #engB, #laneB, #gin1B { margin-bottom: 2px; }
+.steps { font-size: 16px; }
+
+/* numerics page additions */
+svg .cn2 { font-size: 26px; font-weight: 600; } .fig.nf2 svg { min-width: 700px; } #exp input[type=range] { flex: 1 1 220px; } #barS { min-width: 720px; } .refs code { overflow-wrap: anywhere; } #xSv, #xEv { min-width: 110px; }
+</style></head><body>
+<div class="top"><div class="in">
+  <a href="../">← claude·artifacts</a>
+  <span class="sep-dot">·</span>
+  <span class="page-title">NCCL Numerics Deep Dive</span>
+  <span class="sp"></span>
+  <button class="btn" id="themeBtn" title="Toggle light/dark">◐ Theme</button>
+</div></div>
+<script>(function(){
+  function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+  var root=document.documentElement,saved=store('osf:theme');
+  if(saved)root.setAttribute('data-theme',saved);
+  document.addEventListener('DOMContentLoaded',function(){
+    var btn=document.getElementById('themeBtn');
+    if(!btn)return;
+    btn.onclick=function(){
+      var dark=root.getAttribute('data-theme')==='dark'||(!root.getAttribute('data-theme')&&matchMedia('(prefers-color-scheme:dark)').matches);
+      var t=dark?'light':'dark';root.setAttribute('data-theme',t);store('osf:theme',t);
+    };
+  });
+})();</script>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk"/></marker>
+<marker id="ara" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-a"/></marker>
+<marker id="arh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-h"/></marker>
+<marker id="ard" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-d"/></marker>
+<marker id="arc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-c"/></marker>
+<marker id="arm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-m"/></marker>
+<marker id="arw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="mk-w"/></marker>
+</defs></svg>
+<div class="shell">
+<nav class="index" aria-label="Sections"><div class="nav-head">Contents</div><ol><li><a href="#why">What NCCL guarantees</a></li><li><a href="#ring">Ring</a></li><li><a href="#tree">Tree and PAT</a></li><li><a href="#nvls">NVLS and NVLSTree</a></li><li><a href="#collnet">CollNet</a></li><li><a href="#sym">Symmetric kernels</a></li><li><a href="#rs">ReduceScatter and Reduce</a></li><li><a href="#acc">Precision</a></li><li><a href="#avg">Averages</a></li><li><a href="#special">Special values</a></li><li><a href="#plan">What changes the bits</a></li><li><a href="#env">Environment variables</a></li><li><a href="#fw">PyTorch and Megatron</a></li><li><a href="#debug">Find a difference</a></li><li><a href="#gotchas">Fourteen gotchas</a></li><li><a href="#puzzle">Twelve puzzles</a></li><li><a href="#glossary">Glossary</a></li><li><a href="#sources">Sources and method</a></li></ol></nav>
+<main>
+<header class="hero">
+  <div class="eyebrow"><b>Reference</b> · GPU networking · Numerics</div>
+  <h1>NCCL Numerics Deep Dive</h1>
+  <p class="lede">You run the same training job two times, and the loss is different. Is NCCL the cause? This document explains which bits NCCL guarantees, where each algorithm adds and rounds, and which settings change the result. It continues the <a href="../nccl-algorithms-deep-dive/">NCCL Algorithms Deep Dive</a>, which explains how the same algorithms move the data.</p>
+  <div class="meta-row"><span>Checked against source: NCCL 2.32.7</span><span>Measured with 8 ranks on one RTX 4090</span><span>Reading time: approximately 35 minutes</span></div>
+</header>
+
+<section id="why">
+<div class="eyebrow"><b>01</b> · Overview</div>
+<h2>What NCCL guarantees</h2>
+<div class="prose"><p>Floating-point addition rounds after each step. Thus <code>(a + b) + c</code> and <code>a + (b + c)</code> can give different bits. A reduction over many GPUs must select one order, and NCCL selects the order that is fast.</p></div>
+<div class="prose"><p>The full set of choices for one call is the <b>plan</b>: algorithm, protocol, channels, chunks, rings, trees, and buffer state. NCCL makes two promises, and both are for one plan.</p></div>
+<div class="tbl"><table><thead><tr><th>Question</th><th>Name</th><th>Guaranteed?</th></tr></thead><tbody>
+<tr><td>Does the same input with the same plan give the same bits in each run, also after a restart?</td><td>Same-plan repeatability</td><td><b>Yes</b></td></tr>
+<tr><td>Do all ranks of one AllReduce get the same bits?</td><td>Cross-rank identity</td><td><b>Yes</b></td></tr>
+<tr><td>Is the result independent of the order of the additions?</td><td>Order-independent result</td><td>No</td></tr>
+<tr><td>Does a value give the same result at a different position in the buffer?</td><td>Cross-buffer identity</td><td>No</td></tr>
+<tr><td>Do the bits stay the same if the algorithm, channel count, or rank placement changes?</td><td>Plan-invariant reproducibility</td><td>No</td></tr>
+<tr><td>Do the bits stay the same with a different NCCL, driver, or GPU?</td><td>Cross-stack reproducibility</td><td>No</td></tr>
+<tr><td>How near is the result to the exact sum?</td><td>Numerical accuracy</td><td>It depends on your data</td></tr>
+</tbody></table></div>
+<div class="prose"><p>The names come from the <a href="https://github.com/NVIDIA/nccl/blob/master/docs/userguide/source/usage/determinism.rst">determinism page</a> of the NCCL user guide. That page has two exceptions for NVSwitch reductions. They are in <a href="#nvls">the NVLS section</a>.</p></div>
+<div class="notes">
+<div class="note info"><span class="tag">Short</span><span><b>Deterministic does not mean exact.</b> NCCL gives you the same rounding errors each time. It does not give you fewer of them.</span></div>
+<div class="note info"><span class="tag">Short</span><span><b>You do not need an environment variable for repeatability.</b> NCCL selects the same plan for the same inputs. The variables are useful when the inputs of that selection can change.</span></div>
+</div>
+<div class="prose"><p>Only reductions add numbers. AllGather, Broadcast, AlltoAll, Scatter, Gather, Send, and Recv copy bytes, so their output has only one possible value. This document covers AllReduce, ReduceScatter, and Reduce.</p></div>
+</section>
+
+<section id="ring">
+<div class="eyebrow"><b>02</b> · Algorithm</div>
+<h2>Ring: one order for each block</h2>
+<div class="prose"><p><a href="../nccl-algorithms-deep-dive/#allreduce">Ring AllReduce</a> divides the data of each channel into one block for each rank. The sum of a block starts at one rank and moves around the ring. Each rank adds its own data and sends the partial sum to the next rank.</p></div>
+<div class="prose"><p>Block <i>b</i> starts at ring position <i>b</i> + 1 and ends at position <i>b</i>. Therefore N ranks give N different orders in the same call. In this figure, each GPU has the same value in all four blocks. The exact sum is 2 for each block.</p></div>
+<figure class="fig an" id="ringF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 372" role="img" aria-label="Ring AllReduce of four blocks with the values 1e8, 1, minus 1e8, and 1. Two blocks end with 0 and two blocks end with 1. The exact sum is 2."></svg></div>
+<figcaption>FP32 has 24 significant bits. Near 10⁸, the distance between two FP32 numbers is 8. Thus <code>1e8 + 1</code> is <code>1e8</code>, and the 1 is lost.</figcaption></figure>
+<div class="prose"><p>The blocks end with 0, 1, 0, and 1. No block has the exact result. But all GPUs get the <b>same</b> four results, because each block has one final owner. The second half of the ring only copies the bytes. This is the reason for cross-rank identity.</p></div>
+<div class="prose"><p>We ran this input on 8 ranks with two channels and 1,048,576 elements. The last four ranks had 0. Exactly 25% of the elements returned 0, and 75% returned 1.</p></div>
+<h3>Which order does my element get?</h3>
+<div class="prose"><p>The index of the element selects the channel, then the pass, then the block. This explorer uses the same formulas as NCCL. We compared its order model with 89 NCCL outputs, 44 million elements in total, and each bit was equal.</p></div>
+<div class="stepper" id="exp">
+<div class="row"><span class="lbl">Implementation</span><span id="xA"></span></div>
+<div class="row"><span class="lbl">Channels</span><span id="xC"></span></div>
+<div class="row"><span class="lbl">Data type</span><span id="xT"></span></div>
+<div class="row"><span class="lbl">Values on the 8 ranks</span><span id="xV"></span></div>
+<div class="row"><label class="lbl" for="xS">Message size</label><input type="range" id="xS" min="12" max="22" step="1" value="22"><span class="mono" id="xSv"></span></div>
+<div class="row"><label class="lbl" for="xE">Position of the element</label><input type="range" id="xE" min="0" max="1000" step="1" value="300"><span class="mono" id="xEv"></span></div>
+<div class="scroll"><svg id="xM" viewBox="0 0 860 150" role="img" aria-label="Map of the message: channels, passes, and blocks" style="display:block;width:100%;min-width:700px"></svg></div>
+<div class="scroll"><svg id="xP" viewBox="0 0 860 128" role="img" aria-label="The additions in order, with each partial sum" style="display:block;width:100%;min-width:700px"></svg></div>
+<div class="out3" id="xO"></div>
+<div class="simout" id="xW"></div>
+</div>
+<div class="prose"><p>Do this test: select Ring with two channels, then change the message size and do not move the element. The marker enters a different block, and the order changes. No environment variable changed.</p></div>
+<h3>LL, LL128, and Simple</h3>
+<div class="prose"><p>The <a href="../nccl-algorithms-deep-dive/#proto">protocol</a> does not change the addition itself. All protocols add the same operands with the same rounding. The protocol changes the size of the chunks, and the chunk size changes the block of each element.</p></div>
+<div class="prose"><p>For 4 MiB and two channels, LL and Simple gave different bits in 47.1% of the elements. LL128 and Simple gave the same bits, because one pass was sufficient for both.</p></div>
+</section>
+
+<section id="tree">
+<div class="eyebrow"><b>03</b> · Algorithm</div>
+<h2>Tree and PAT: the topology sets the order</h2>
+<div class="prose"><p>Tree AllReduce sends partial sums up to a root. The root has the final value, and then the tree copies it down. All ranks get the bytes of the root, so all ranks have the same bits.</p></div>
+<div class="prose"><p>Each rank adds its own data first. Then it adds child 0, child 1, and child 2, in this fixed order. The kernel waits for child 0 also if child 1 arrives earlier. <b>Network timing thus has no effect on the sum.</b> Ring, Tree, and PAT all have this property.</p></div>
+<div class="prose"><p>Inside a node, the tree is a chain. Between nodes, it is a binary tree. NCCL builds two trees and gives each one one half of the channels. Thus the order depends on the channel, but not on the block.</p></div>
+<div class="tbl"><table><thead><tr><th>8 ranks, FP32, 4 MiB</th><th>Elements that differ from Ring</th></tr></thead><tbody>
+<tr><td>Tree, one node</td><td>54.3%</td></tr>
+<tr><td>Tree, 4 emulated nodes with 2 ranks each</td><td>53.6%</td></tr>
+<tr><td>Ring, 4 emulated nodes with 2 ranks each</td><td>0%. The ring had the same rank order in the two cases.</td></tr>
+</tbody></table></div>
+<div class="prose"><p>The shape of the trees comes from the detected topology and from the rank placement. If a scheduler gives you a different set of nodes, the trees can change. Megatron does not permit Tree in its deterministic mode for this reason.</p></div>
+<div class="prose"><p>PAT does ReduceScatter and AllGather between nodes. It adds partial sums in pairs, so it needs fewer additions in sequence: approximately log₂ N and not N − 1. Its order is also fixed.</p></div>
+</section>
+
+<section id="nvls">
+<div class="eyebrow"><b>04</b> · Algorithm</div>
+<h2>NVLS and NVLSTree: the switch adds</h2>
+<div class="prose"><p>With <a href="../nccl-algorithms-deep-dive/#ar-nvls">NVLS</a>, the GPU executes one instruction, <code>multimem.ld_reduce</code>. The NVSwitch reads the operands from all GPUs of the group, adds them, and returns one value. The hardware sets the order, and NVIDIA does not publish it.</p></div>
+<figure class="fig an" id="roundF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 392" role="img" aria-label="Number of times that one BF16 element is rounded to BF16: 7 for Ring, 1 for NVLS, 3 for NVLSTree with two nodes, 1 for a symmetric kernel"></svg></div>
+<figcaption>One BF16 element on 8 GPUs. An orange circle shows each place where the value is rounded to BF16. NVLSTree is shown with two nodes. The other rows use one node.</figcaption></figure>
+<div class="prose"><p>For FP16 and BF16, NCCL adds <code>.acc::f32</code> to the instruction. The switch then accumulates in FP32 and rounds one time to the output type. NCCL has this since version 2.27. For FP8, the accumulator is FP16, and this path needs Blackwell.</p></div>
+<div class="prose"><p>For FP32, NCCL does not request a wider accumulator. One user tested a GB200 system with values such as 1e8, 1, −1e8, and 1. All six orders returned exactly 2.0. This result suggests more internal precision, but NVIDIA does not document it.</p></div>
+<div class="prose"><p><a href="../nccl-algorithms-deep-dive/#ar-nvlstree">NVLSTree</a> uses the switch inside each node. Then the GPUs add the node sums through a tree, in the data type of the input. Two nodes with BF16 thus have three rounding steps.</p></div>
+<h3>Trap 1: Hopper with an old driver</h3>
+<div class="prose"><p>On Hopper, old software could program the switch with an order that came from the <b>history of the process</b>. The order depended on how the GPUs joined the multicast group. A communicator that you created earlier could change the result of a later communicator.</p></div>
+<figure class="fig nf2"><div class="scroll"><svg viewBox="0 0 860 214" role="img" aria-label="Two possible groupings of four operands in the switch. The first grouping returns 0 and the second returns 2.">
+<rect x="14" y="10" width="402" height="192" rx="8" class="frame"/><rect x="444" y="10" width="402" height="192" rx="8" class="frame"/>
+<text x="28" y="32" class="tb">First communicator</text><text x="458" y="32" class="tb">Second communicator, same ranks</text>
+<path d="M66,84 L66,108 L156,108 L156,84 M266,84 L266,108 L356,108 L356,84 M111,108 L111,124 M311,108 L311,124 M111,156 L111,172 L186,172 M311,156 L311,172 L242,172" class="e"/>
+<path d="M496,84 L496,108 L586,108 L586,84 M696,84 L696,108 L786,108 L786,84 M541,108 L541,124 M741,108 L741,124 M541,156 L541,172 L616,172 M741,156 L741,172 L672,172" class="e"/>
+<g><rect x="32" y="50" width="68" height="34" rx="5" class="bx"/><text x="66" y="71" text-anchor="middle">1e8</text><rect x="122" y="50" width="68" height="34" rx="5" class="bx"/><text x="156" y="71" text-anchor="middle">1</text><rect x="232" y="50" width="68" height="34" rx="5" class="bx"/><text x="266" y="71" text-anchor="middle">−1e8</text><rect x="322" y="50" width="68" height="34" rx="5" class="bx"/><text x="356" y="71" text-anchor="middle">1</text>
+<rect x="77" y="124" width="68" height="32" rx="5" class="cl"/><text x="111" y="144" text-anchor="middle">1e8</text><rect x="277" y="124" width="68" height="32" rx="5" class="cl"/><text x="311" y="144" text-anchor="middle">−1e8</text><rect x="186" y="156" width="56" height="34" rx="5" class="acc"/><text x="214" y="177" text-anchor="middle" class="tb">0</text></g>
+<g><rect x="462" y="50" width="68" height="34" rx="5" class="bx"/><text x="496" y="71" text-anchor="middle">1e8</text><rect x="552" y="50" width="68" height="34" rx="5" class="bx"/><text x="586" y="71" text-anchor="middle">−1e8</text><rect x="662" y="50" width="68" height="34" rx="5" class="bx"/><text x="696" y="71" text-anchor="middle">1</text><rect x="752" y="50" width="68" height="34" rx="5" class="bx"/><text x="786" y="71" text-anchor="middle">1</text>
+<rect x="507" y="124" width="68" height="32" rx="5" class="cl"/><text x="541" y="144" text-anchor="middle">0</text><rect x="707" y="124" width="68" height="32" rx="5" class="cl"/><text x="741" y="144" text-anchor="middle">2</text><rect x="616" y="156" width="56" height="34" rx="5" class="acc"/><text x="644" y="177" text-anchor="middle" class="tb">2</text></g>
+</svg></div><figcaption>An example of the effect, not the real order in the switch. The same four FP32 values give 0 or 2, and only the pairs are different.</figcaption></figure>
+<div class="prose"><p>A user found this on H800 with driver 560.35.03. The BF16 result alternated between two values, and it followed the number of earlier communicators. Each case was stable, so a simple loop test did not find the problem. NVIDIA confirmed the cause.</p></div>
+<div class="tbl"><table><thead><tr><th>GPU</th><th>Kernel driver and Fabric Manager</th><th>NVLS repeatable?</th></tr></thead><tbody>
+<tr><td>Hopper</td><td>550 branch: 550.144.03 or later</td><td>Yes</td></tr>
+<tr><td>Hopper</td><td>570 branch and later: 570.124.06 or later</td><td>Yes</td></tr>
+<tr><td>Hopper</td><td>560 branch</td><td>No. This branch has no fix.</td></tr>
+<tr><td>Blackwell and later</td><td>No requirement</td><td>Yes</td></tr>
+</tbody></table></div>
+<div class="prose"><p>The FP32 accumulator of NCCL 2.27 hides many of these differences, but it does not remove them. The version of <code>libcuda.so</code> has no effect. <code>NCCL_RUNTIME_CONNECT=0</code> is not a fix.</p></div>
+<h3>Trap 2: the last three elements</h3>
+<div class="prose"><p>This is a known issue in the user guide. It applies to NVLS with FP16 or BF16, in AllReduce and ReduceScatter. If the count is not a multiple of 4, the last one to three elements can change <b>between runs</b>. This also happens with a correct driver.</p></div>
+<div class="prose"><p>Pad the count to a multiple of 4, or set <code>NCCL_NVLS_ENABLE=0</code>.</p></div>
+<h3>Trap 3: the neighbors of an element</h3>
+<div class="prose"><p>The switch operates on packs, for example four FP32 values in 16 bytes. The alignment of the buffer sets which elements are in one pack. The user guide says that the pack affects the rounding. A different offset can thus change bits with NVLS.</p></div>
+<h3>Trap 4: ^NVLS does not remove NVLSTree</h3>
+<div class="prose"><p><code>NCCL_ALGO</code> compares complete names. <code>^NVLS</code> removes the algorithm NVLS, which usually operates inside one node. The algorithm NVLSTree has a different name, and it stays available between nodes. It also adds in the switch.</p></div>
+<div class="notes"><div class="note caution"><span class="tag">Caution</span><span>On Hopper with an old driver, use <code>NCCL_NVLS_ENABLE=0</code>. This setting removes NVLS, NVLSTree, and the multicast symmetric kernels. This conclusion comes from the source of NCCL 2.32.7. We did not measure it, because the test system has no NVSwitch.</span></div></div>
+</section>
+
+<section id="collnet">
+<div class="eyebrow"><b>05</b> · Algorithm</div>
+<h2>CollNet: the network adds</h2>
+<div class="prose"><p>CollNet gives the addition between nodes to a plugin, for example InfiniBand SHARP. The GPUs first add the data inside the node with usual kernels. Then the InfiniBand switches add the node sums.</p></div>
+<div class="prose"><p>SHARP has a deterministic order. The bits repeat only if the SHARP library, the firmware, and the fabric configuration are the same. For a plugin from a different vendor, NCCL gives no guarantee. Read the documents of that vendor.</p></div>
+<div class="prose"><p><code>NCCL_COLLNET_ENABLE</code> is 0 by default. NCCL also needs a minimum number of nodes for CollNet. If a job becomes smaller than this limit, the plan changes to a different algorithm.</p></div>
+</section>
+
+<section id="sym">
+<div class="eyebrow"><b>06</b> · Algorithm</div>
+<h2>Symmetric kernels: a wider accumulator</h2>
+<div class="prose"><p><a href="../nccl-algorithms-deep-dive/#symcost">Symmetric kernels</a> need buffers from a symmetric window. Each GPU can then read the memory of all other GPUs in the node. One GPU reads all operands and adds them, so partial sums do not travel.</p></div>
+<div class="prose"><p>For FP16 and BF16, the kernels without multicast accumulate in <b>FP32</b> and round one time. This is a large difference from Ring and Tree, which round to BF16 after each addition. If your buffer moves into a window, the result changes, and usually it becomes more accurate.</p></div>
+<div class="tbl"><table><thead><tr><th>Kernel</th><th>Order of the ranks</th><th>Accumulator for BF16</th></tr></thead><tbody>
+<tr><td class="wrap"><code>AllReduce_AGxLL_R</code>, <code>AllReduce_AGxLLMC_R</code></td><td>0, 1, … N − 1 on each rank. Each rank adds for itself, but all ranks use the same order.</td><td>FP32</td></tr>
+<tr><td class="wrap"><code>AllReduce_RSxLD_AGxST</code></td><td>Starts at the rank that owns the chunk. The owner changes with the element index and with the number of CTAs.</td><td>FP32</td></tr>
+<tr><td class="wrap"><code>AllReduce_RSxLDMC_AGxSTMC</code></td><td>Set by the NVSwitch</td><td>FP32 in the switch</td></tr>
+<tr><td class="wrap"><code>ReduceScatter_LL</code></td><td>0, 1, … N − 1</td><td>FP32</td></tr>
+<tr><td class="wrap"><code>ReduceScatter_LD</code></td><td>Starts at the destination rank</td><td>FP32</td></tr>
+</tbody></table></div>
+<div class="notes">
+<div class="note caution"><span class="tag">Gotcha</span><span><b>Small and large messages use different kernels.</b> The LL kernels have a different rank order from the LD kernels. A message that crosses this limit changes its bits.</span></div>
+<div class="note caution"><span class="tag">Gotcha</span><span><b>AllReduce with ncclAvg does not use these kernels.</b> It goes back to the general kernels. ReduceScatter with <code>ncclAvg</code> does use them.</span></div>
+<div class="note caution"><span class="tag">Gotcha</span><span><b>A nonempty NCCL_ALGO disables symmetric kernels</b> for each function that the list covers. This also applies to <code>^NVLS</code>. Thus a setting that looks unrelated can remove the FP32 accumulator.</span></div>
+</div>
+</section>
+
+<section id="rs">
+<div class="eyebrow"><b>07</b> · Collectives</div>
+<h2>ReduceScatter and Reduce are not a slice of AllReduce</h2>
+<div class="prose"><p>In exact arithmetic, ReduceScatter and then AllGather is the same as AllReduce. In floating point, it is not the same. Ring ReduceScatter starts the block of a rank at the next rank in the ring. Ring AllReduce does the same, but with blocks that are inside each channel.</p></div>
+<div class="tbl"><table><thead><tr><th>Ring, 8 ranks, FP32, same input</th><th>Elements that differ from AllReduce</th></tr></thead><tbody>
+<tr><td>ReduceScatter + AllGather, 1 channel</td><td>0%</td></tr>
+<tr><td>ReduceScatter + AllGather, 2 channels</td><td>47.0%</td></tr>
+<tr><td>Reduce to rank 0, 2 channels</td><td>47.0%</td></tr>
+</tbody></table></div>
+<div class="prose"><p>With one channel and one pass, the two methods have the same blocks. With two channels, they do not. Ring Reduce has only one order: it starts at the rank after the root and ends at the root.</p></div>
+<div class="prose"><p>This is important if you change from DDP to FSDP. DDP uses AllReduce, and FSDP uses ReduceScatter. The gradients are not bitwise equal, also when all other operations are deterministic.</p></div>
+</section>
+
+<section id="acc">
+<div class="eyebrow"><b>08</b> · Precision</div>
+<h2>When small values disappear</h2>
+<div class="prose"><p>BF16 has only 8 significant bits. Between 256 and 512, the distance between two BF16 numbers is 2. If a partial sum is 256, then 256 + 1 is exactly between two numbers. The rule rounds it to the even one, which is 256.</p></div>
+<figure class="fig an" id="accF"><div class="ahead"><div class="acap" aria-live="off"></div><button type="button" class="chip pbtn"></button></div><div class="scroll"><svg viewBox="0 0 860 300" role="img" aria-label="Sum of 256 and seven ones. With rounding to BF16 after each step, the sum stays at 256. With an FP32 accumulator, the sum is 263 and rounds one time to 264."></svg></div>
+<figcaption>One rank has 256, and seven ranks have 1. The exact sum is 263. The nearest BF16 numbers are 262 and 264.</figcaption></figure>
+<div class="prose"><p>We ran this input. Ring gave <b>256, 260, and 264 in the same output buffer</b>, because the blocks have different orders. Tree gave 264 on one node and 262 on four emulated nodes. If the large value is first, the small values disappear. If it is last, they add to 7 first.</p></div>
+<div class="prose"><p>With more ranks, the effect becomes larger. The chart shows a simulation of one chain, for example a ring of N ranks.</p></div>
+<div class="viz" id="errV"><div class="vt">Error of a BF16 sum over N ranks</div><div class="vs">Simulated. RMS error divided by the RMS of the exact sum. Both axes are logarithmic.</div><div class="lg" id="errL"></div><div class="scroll"><svg id="errS" viewBox="0 0 860 372" role="img" aria-label="Line chart of the relative error against the number of ranks"></svg></div><div class="tip" id="errT"></div><details><summary>Show the data as a table</summary><div class="tbl" id="errD"></div></details></div>
+<div class="prose"><p>With an FP32 accumulator, the error stays near 0.16%. With rounding after each step, values with mixed signs reach 3.7% at 1,024 ranks. If all values are positive, the sum stops when it reaches 256, and the error is 67% at 1,024 ranks.</p></div>
+<div class="prose"><p>Gradients usually have mixed signs. Loss values, token counts, norms, and masks are positive. <b>Do not add counters in BF16 or FP16.</b> Use FP32 for metrics and INT64 for counts.</p></div>
+<div class="tbl"><table><thead><tr><th>Type</th><th>Significant bits</th><th>Ring, Tree, PAT</th><th>NVLS</th><th>Symmetric, no multicast</th></tr></thead><tbody>
+<tr><td>FP64, FP32</td><td>53, 24</td><td>Same type</td><td>Not specified</td><td>Same type</td></tr>
+<tr><td>FP16, BF16</td><td>11, 8</td><td>Same type, rounded at each step</td><td>FP32</td><td>FP32</td></tr>
+<tr><td>FP8 E4M3, E5M2</td><td>4, 3</td><td>Added in FP16, rounded to FP8 at each step</td><td>FP16, Blackwell only</td><td>FP32 for sum, FP16 for average</td></tr>
+<tr><td>Integers</td><td>All</td><td>Exact, with wraparound</td><td>Exact</td><td>Exact</td></tr>
+</tbody></table></div>
+<div class="notes"><div class="note info"><span class="tag">Measured</span><span>With 8 ranks of gradient-like BF16 data, the error of the ring was 0.33%. One rounding of the exact sum gave 0.16%. The ring thus has two times the minimum error.</span></div></div>
+</section>
+
+<section id="avg">
+<div class="eyebrow"><b>09</b> · Operator</div>
+<h2>The average is not the sum divided by N</h2>
+<div class="prose"><p>For floating-point types, the general kernels change <code>ncclAvg</code> into <code>ncclPreMulSum</code>. Each rank multiplies its data by 1/N <b>before</b> the sum. This prevents an overflow, but it has a cost: 1/N is rounded to the data type.</p></div>
+<div class="prose"><p>If N is a power of two, 1/N is exact. If it is not, each rank multiplies by the same incorrect number. The error is then a <b>bias</b>, not noise. All averages become too large or too small by the same factor.</p></div>
+<div class="tbl"><table><thead><tr><th>N</th><th>Error of 1/N in BF16</th><th>Error of 1/N in FP16</th></tr></thead><tbody>
+<tr><td>8, 16, 32, 64, …</td><td>0</td><td>0</td></tr>
+<tr><td>6, 12, 24, 48, 72, 96, 144</td><td>+0.195%</td><td>−0.024%</td></tr>
+<tr><td>7</td><td>−0.195%</td><td>−0.024%</td></tr>
+<tr><td>100</td><td>+0.098%</td><td>+0.021%</td></tr>
+</tbody></table></div>
+<div class="prose"><p>We measured BF16 with gradient-like data. The average was 0.20% too large with 6 ranks, and 0.19% too small with 7 ranks. A sum and then a division in FP64 had an error below 0.005%. With 7 ranks, the average of seven ones was 0.9922.</p></div>
+<div class="prose"><p>Symmetric ReduceScatter does the opposite. It adds first and multiplies by 1/N after the sum. Thus the operator has two definitions, and the kernel selects one of them. Integers use a true division after the sum.</p></div>
+<div class="notes">
+<div class="note info"><span class="tag">Do this</span><span>If N is not a power of two, use <code>ncclSum</code> in FP32 and divide by N yourself. An effect of 0.2% is the same as a small change of the learning rate, so it is usually not dangerous.</span></div>
+<div class="note info"><span class="tag">Measured</span><span>With 8 ranks and FP32, <code>ncclAvg</code> and <code>ncclSum</code> divided by 8 gave the same bits for all elements.</span></div>
+</div>
+</section>
+
+<section id="special">
+<div class="eyebrow"><b>10</b> · Operator</div>
+<h2>Integers, min, max, and special values</h2>
+<div class="tbl"><table><thead><tr><th>Operation</th><th>Does the order have an effect?</th><th>Special values in GPU kernels</th></tr></thead><tbody>
+<tr><td>All integer operations</td><td>No</td><td>None</td></tr>
+<tr><td>Float min and max, finite values</td><td>No. In our tests, all plans gave the same bits.</td><td>For FP16 and BF16, −0 is less than +0. For other types, the sign of zero is not specified.</td></tr>
+<tr><td>Float min and max with NaN</td><td>No</td><td><b>NaN is ignored.</b> The result is NaN only if all inputs are NaN.</td></tr>
+<tr><td>Float sum, product, average</td><td>Yes</td><td>One NaN makes the result NaN. The sign and the payload of the NaN are not specified.</td></tr>
+</tbody></table></div>
+<div class="notes"><div class="note caution"><span class="tag">Gotcha</span><span><b>An AllReduce with max does not find NaN.</b> Some code uses the maximum of the gradient norm to find an overflow. One rank with NaN stays hidden. Reduce an integer flag instead, or use a sum.</span></div></div>
+<div class="prose"><p>Integer results do not depend on the plan. Thus an integer checksum is a good tool: compute a hash of the output on each rank, and compare the hashes with min and max.</p></div>
+</section>
+
+<section id="plan">
+<div class="eyebrow"><b>11</b> · The plan</div>
+<h2>What changes the bits</h2>
+<div class="prose"><p>We took one plan as the reference: Ring, Simple, 2 channels, 8 ranks, FP32, 4 MiB. Then we changed one thing at a time. The chart shows how many of the 1,048,576 elements got different bits.</p></div>
+<div class="viz" id="barV"><div class="vt">Elements with different bits after one change</div><div class="vs">Measured with NCCL 2.32.7. Each result was the same on all ranks and in all repetitions.</div><div class="scroll"><svg id="barS" viewBox="0 0 860 520" role="img" aria-label="Bar chart of the percentage of elements that changed"></svg></div><div class="tip" id="barT"></div></div>
+<div class="prose"><p>Read the zeros carefully. They show that these changes did not change the order in <b>this</b> plan. A buffer of 1 MiB had no effect because each channel still needed only one pass. A buffer of 256 KiB needed two passes, and 47% of the elements changed.</p></div>
+<div class="prose"><p>In-place operation and an offset had no effect on Ring. With NVLS or symmetric kernels, buffer state can select a different kernel. The user guide thus includes it in the plan.</p></div>
+<div class="tbl"><table><thead><tr><th>Part of the plan</th><th>Frequent cause of a change</th></tr></thead><tbody>
+<tr><td>Rank placement</td><td>The scheduler gives different nodes, or a different order of the hosts.</td></tr>
+<tr><td>Topology graph</td><td>A NIC or an NVLink is down. A container hides a part of the PCIe tree.</td></tr>
+<tr><td>Message size</td><td>A different bucket size, a new parameter, or a last batch that is smaller.</td></tr>
+<tr><td>Grouping</td><td>Calls between <code>ncclGroupStart</code> and <code>ncclGroupEnd</code> share channels. A small call in front moves the elements of the next call.</td></tr>
+<tr><td>Buffer state</td><td>A buffer becomes registered, or it moves into a symmetric window.</td></tr>
+<tr><td>Tuner plugin</td><td>A cloud image contains a plugin that you did not select.</td></tr>
+<tr><td>Software</td><td>A new container has a different NCCL, compiler, or driver.</td></tr>
+</tbody></table></div>
+<div class="notes"><div class="note info"><span class="tag">Measured</span><span>NCCL 2.32.3 and 2.32.7 gave the same bits in all 142 output files that we compared. This is good, but it is not a guarantee.</span></div></div>
+</section>
+
+<section id="env">
+<div class="eyebrow"><b>12</b> · Settings</div>
+<h2>The environment variables that are important</h2>
+<div class="prose"><p>Set each variable to the same value on all ranks and before you create the communicator. First, decide what you want.</p></div>
+<div class="tbl"><table><thead><tr><th>What you want</th><th>What to do</th></tr></thead><tbody>
+<tr><td>The same bits in each run on the same nodes</td><td>Set nothing. Keep the software, the placement, and the calls the same. Record the plan.</td></tr>
+<tr><td>The same bits after a restart on different nodes of the same type</td><td>Use Ring, a fixed channel count, and the same number of ranks per node. Compare the rings in the log.</td></tr>
+<tr><td>Repeatable bits on Hopper with an old driver</td><td>Set <code>NCCL_NVLS_ENABLE=0</code>, or update the driver and the Fabric Manager.</td></tr>
+<tr><td>The best accuracy for BF16</td><td>Reduce in FP32, or use NVLS or symmetric kernels. Do not force Ring.</td></tr>
+</tbody></table></div>
+<div class="code"><div class="bar"><span>Record the plan, no effect on speed of the collectives</span><button type="button" class="copy">Copy</button></div><pre><span class="k">export</span> NCCL_DEBUG=INFO
+<span class="k">export</span> NCCL_DEBUG_SUBSYS=INIT,ENV,GRAPH,TUNING,NVLS
+<span class="k">export</span> NCCL_DEBUG_FILE=/logs/nccl.%h.%p.log
+<span class="k">export</span> NCCL_GRAPH_DUMP_FILE=/logs/graph.xml   <span class="c"># rank 0 writes the rings and trees</span></pre></div>
+<div class="code"><div class="bar"><span>Keep the plan stable between similar systems. This can be slower.</span><button type="button" class="copy">Copy</button></div><pre><span class="k">export</span> NCCL_ALGO=Ring
+<span class="k">export</span> NCCL_NVLS_ENABLE=0
+<span class="k">export</span> NCCL_COLLNET_ENABLE=0
+<span class="k">export</span> NCCL_MIN_CTAS=16                       <span class="c"># an example: use one value for both</span>
+<span class="k">export</span> NCCL_MAX_CTAS=16
+<span class="k">export</span> NCCL_TUNER_PLUGIN=none</pre></div>
+<div class="tbl"><table><thead><tr><th>Variable</th><th>Effect on the bits</th><th>Note</th></tr></thead><tbody>
+<tr><td><code>NCCL_ALGO</code></td><td>Selects the algorithm, thus the order</td><td class="wrap">Not necessary for repeatability. A nonempty value also disables symmetric kernels. <code>^NVLS</code> keeps NVLSTree.</td></tr>
+<tr><td><code>NCCL_PROTO</code></td><td>Changes the chunks, thus the block of an element</td><td>The user guide discourages this variable. A wrong LL128 setting can cause data corruption.</td></tr>
+<tr><td><code>NCCL_NVLS_ENABLE</code></td><td>0 removes all additions in the NVSwitch</td><td>The correct switch for an old Hopper driver.</td></tr>
+<tr><td><code>NCCL_COLLNET_ENABLE</code></td><td>1 permits additions in the network</td><td>The default is 0.</td></tr>
+<tr><td class="wrap"><code>NCCL_MIN_CTAS</code>, <code>NCCL_MAX_CTAS</code></td><td>Set the channel count, thus the map from element to block</td><td>A small message can use fewer channels than the minimum.</td></tr>
+<tr><td><code>NCCL_BUFFSIZE</code></td><td>Changes the chunk size and the number of passes</td><td>It has an effect only if the message needs more than one pass.</td></tr>
+<tr><td><code>NCCL_NVLS_CHUNKSIZE</code></td><td>Changes the chunks of NVLS and NVLSTree</td><td>In the source, not in the user guide.</td></tr>
+<tr><td class="wrap"><code>NCCL_GRAPH_FILE</code>, <code>NCCL_GRAPH_DUMP_FILE</code></td><td>Load or save the rings and trees</td><td>In the source, not in the user guide. We loaded a file with a new rank order, and 50.6% of the elements changed.</td></tr>
+<tr><td><code>NCCL_TOPO_FILE</code></td><td>Gives NCCL a fixed description of one host</td><td>Useful if containers show different PCIe trees.</td></tr>
+<tr><td><code>NCCL_CROSS_NIC</code></td><td>Can change the rings and trees between nodes</td><td>It has no effect with one NIC.</td></tr>
+<tr><td><code>NCCL_TUNER_PLUGIN</code></td><td>A plugin can select a different algorithm and chunk size</td><td><code>none</code> prevents that NCCL loads a tuner.</td></tr>
+<tr><td class="wrap"><code>NCCL_LOCAL_REGISTER</code>, <code>NCCL_GRAPH_REGISTER</code></td><td>Registered buffers can use a different path</td><td>Use the same value in the runs that you compare.</td></tr>
+<tr><td><code>NCCL_WIN_ENABLE</code></td><td>0 disables symmetric windows and their kernels</td><td>In the source. The default is 1.</td></tr>
+<tr><td><code>NCCL_CTA_POLICY</code></td><td>Can select a different kernel or channel count</td><td>Part of the plan.</td></tr>
+<tr><td><code>NCCL_CONF_FILE</code></td><td>Can set all of these variables from a file</td><td>Look for <code>/etc/nccl.conf</code> and <code>~/.nccl.conf</code> on each node.</td></tr>
+<tr><td><code>NCCL_LAUNCH_ORDER_IMPLICIT</code></td><td>None on one reduction</td><td>It makes the order of operations of different communicators safe. A race is not covered by the guarantee.</td></tr>
+<tr><td><code>NCCL_RUNTIME_CONNECT</code></td><td>None</td><td>It is not a determinism control, although users sometimes try it as one.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="fw">
+<div class="eyebrow"><b>13</b> · Frameworks</div>
+<h2>What PyTorch and Megatron change for you</h2>
+<div class="prose"><p><b>PyTorch</b> 2.8 and later sets <code>NCCL_ALGO=^NVLS</code> if you call <code>torch.use_deterministic_algorithms(True)</code>. It does this when it creates the process group, and only if <code>NCCL_ALGO</code> is not set. The guard has effects that are easy to miss:</p></div>
+<ul class="plain">
+<li>PyTorch sets the value in C++. <code>os.environ</code> does not show it, but the NCCL log does.</li>
+<li>The deterministic flag changes the numerical result, because it changes the algorithm. A comparison with a run without the flag is thus not correct.</li>
+<li>The nonempty value also disables symmetric kernels. BF16 sums can then have more rounding steps.</li>
+<li>NVLSTree stays available for communicators with more than one node.</li>
+<li>On Blackwell, NVLS is repeatable, so the guard costs speed and has no benefit there.</li>
+</ul>
+<div class="prose"><p><b>Megatron</b> uses <code>NCCL_ALGO=Ring</code> with <code>--deterministic-mode</code>. It accepts an empty string, <code>NCCL_ALGO=</code>, which lets NCCL select. PyTorch sees an empty string as a user value and does not change it. On Hopper, Megatron does not accept the empty string.</p></div>
+<div class="notes"><div class="note caution"><span class="tag">Version</span><span>The empty string means "all algorithms" since NCCL 2.24. Before 2.24, it enabled only Ring and Tree.</span></div></div>
+<h3>Does the algorithm change the quality of the model?</h3>
+<div class="prose"><p>One public test used 32 nodes with B200 GPUs and 12 seeds. Free selection by NCCL gave a held-out loss that was 0.0082 nats lower than Ring. The 90% interval was from 0.0049 to 0.0114 lower. NVLS on one 32 MiB BF16 AllReduce gave 0.0051 of this.</p></div>
+<div class="prose"><p>The direction agrees with the rounding count: NVLS rounds one time, and Ring rounds at each step. But this is one test on one model. Do not use it as a general rule.</p></div>
+<div class="prose"><p>The same report found two causes outside NCCL. One was the cache of <code>torch.compile</code>. The other was a setting for overlapped gradient reduction.</p></div>
+</section>
+
+<section id="debug">
+<div class="eyebrow"><b>14</b> · Procedure</div>
+<h2>Find the cause of a difference</h2>
+<ol class="steps">
+<li><b>Compare the output buffer of NCCL, not the loss.</b> Hash the input and the output bytes of one collective in each run.</li>
+<li><b>Compare the inputs first.</b> If the input hashes are different, the cause is before NCCL. Look at the kernels, the data loader, and the random seeds.</li>
+<li><b>Compare the ranks of one run.</b> If AllReduce outputs are different between ranks, look for a race on the buffer or for calls that do not match.</li>
+<li><b>Compare the plans.</b> Compare the log lines for algorithm, protocol, channel range, rings, trees, and GPU placement. The next command shows the most important ones.</li>
+<li><b>If NVLS is active on Hopper, look at the versions</b> of the kernel driver and of the Fabric Manager.</li>
+<li><b>If only the last elements are different, look at the count.</b> It must be a multiple of 4 for FP16 and BF16 with NVLS.</li>
+<li><b>Create other communicators before the test.</b> A loop in one process does not find problems that depend on the history of the process.</li>
+<li><b>If the plan and the input are the same, but the bits are different, report a bug</b> to NVIDIA with the logs of the two runs.</li>
+</ol>
+<div class="code"><div class="bar"><span>Compare the plans of two runs</span><button type="button" class="copy">Copy</button></div><pre>plan() {
+  cat "$1"/nccl.*.log | grep -E -e <span class="s">'-> Algo| Channel [0-9]+/[0-9]+ :|INFO Tree|set by environment|NCCL version'</span> \
+    | sed -E <span class="s">'s/^.*NCCL INFO //'</span> | sort | uniq -c
+}
+diff &lt;(plan run1) &lt;(plan run2) &amp;&amp; echo <span class="s">"same plan"</span></pre></div>
+<div class="prose"><p>These are two example lines from our logs. The first shows the algorithm, the protocol, and the channels 0 to 1. The second shows the ring of channel 0.</p></div>
+<div class="code"><div class="bar"><span>NCCL 2.32.7, 8 ranks</span></div><pre>AllReduce: 4194304 Bytes -> Algo RING proto SIMPLE channel{Lo..Hi}={0..1}
+Channel 00/02 : 0 1 2 3 4 5 6 7</pre></div>
+</section>
+
+<section id="gotchas">
+<div class="eyebrow"><b>15</b> · Summary</div>
+<h2>Fourteen gotchas</h2>
+<ol class="steps">
+<li>All ranks have the same bits. This does not show that the next run has them. <a href="#why">Why</a></li>
+<li>Two elements with the same inputs can have different results in one buffer. <a href="#ring">Ring</a></li>
+<li>A longer message changes the bits of elements that did not change. <a href="#ring">Ring</a></li>
+<li>A small call in the same group changes the bits of the next call. <a href="#plan">Plan</a></li>
+<li>A new set of nodes changes the trees. <a href="#tree">Tree</a></li>
+<li>On Hopper with an old driver, earlier communicators change NVLS results. <a href="#nvls">NVLS</a></li>
+<li>With NVLS, FP16 or BF16, and a count that is not a multiple of 4, the last elements can change. <a href="#nvls">NVLS</a></li>
+<li><code>^NVLS</code> does not remove NVLSTree. <a href="#nvls">NVLS</a></li>
+<li>A nonempty <code>NCCL_ALGO</code> disables symmetric kernels and their FP32 accumulator. <a href="#sym">Symmetric kernels</a></li>
+<li>ReduceScatter and AllGather do not give the bits of AllReduce. <a href="#rs">ReduceScatter</a></li>
+<li>Positive BF16 values stop adding when the sum is large. <a href="#acc">Precision</a></li>
+<li><code>ncclAvg</code> has a bias if N is not a power of two. <a href="#avg">Average</a></li>
+<li><code>ncclMax</code> hides NaN. <a href="#special">Special values</a></li>
+<li>The deterministic flag of PyTorch changes the algorithm. <a href="#fw">Frameworks</a></li>
+</ol>
+<div class="notes"><div class="note info"><span class="tag">Your kernel</span><span>The guarantee does not include kernels that you write with the NCCL device API. If your kernel adds data in the order of arrival, or uses floating-point atomics, its result is not repeatable.</span></div></div>
+</section>
+
+<section id="puzzle">
+<div class="eyebrow"><b>16</b> · Test</div>
+<h2>Twelve puzzles</h2>
+<div class="prose"><p>Some puzzles need a calculation. Each answer has an explanation, and your browser keeps your score.</p></div>
+<div class="qbar" id="qbar"><div><b id="qScore">0 / 12</b> <span id="qDone"></span></div><progress id="qProg" max="12" value="0" aria-label="Progress"></progress><button type="button" class="chip" id="qNext">Next open puzzle</button><button type="button" class="chip" id="qReset">Reset</button></div>
+<article class="q" id="q1" data-k="mc" data-a="2"><div class="qh"><span class="qn">1</span><p>All ranks print the same hash after an AllReduce. What did you show?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>The next run gives the same hash</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>The sum is exact</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>The ranks agree in this execution</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>NVLS was not used</span></button></div><div class="ans" hidden><b class="verdict"></b><p>Cross-rank identity is one property. Repeatability is a different property, and it needs a second run.</p><p class="ts-note">Read: <a href="#why">What NCCL guarantees</a></p></div></article>
+<article class="q" id="q2" data-k="num" data-a="0" data-tol="0" data-u=""><div class="qh"><span class="qn">2</span><p>Ring AllReduce, FP32, 4 GPUs. The values in ring order are 1e8, 1, −1e8, and 1. Which value does block 2 get?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono"></span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>Block 2 starts at position 3: 1 + 1e8 = 1e8, then + 1 = 1e8, then − 1e8 = 0.</p><p class="ts-note">Read: <a href="#ring">Ring</a></p></div></article>
+<article class="q" id="q3" data-k="num" data-a="8" data-tol="0" data-u="orders"><div class="qh"><span class="qn">3</span><p>A Ring AllReduce has 8 ranks and one channel. How many different orders are in one pass?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">orders</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>Each block starts at a different rank. Eight ranks give eight blocks and eight orders.</p><p class="ts-note">Read: <a href="#ring">Ring</a></p></div></article>
+<article class="q" id="q4" data-k="mc" data-a="1"><div class="qh"><span class="qn">4</span><p>In a Tree AllReduce, child 1 arrives before child 0. What does the kernel do?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>It adds child 1 first</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>It waits for child 0</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>It adds the two children together</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>It starts again</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The kernel reads the children by index. Thus the timing of the network does not change the bits.</p><p class="ts-note">Read: <a href="#tree">Tree</a></p></div></article>
+<article class="q" id="q5" data-k="num" data-a="256" data-tol="0" data-u=""><div class="qh"><span class="qn">5</span><p>Eight ranks reduce BF16 values in the order 256, 1, 1, 1, 1, 1, 1, 1. The kernel rounds to BF16 after each step. What is the result?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono"></span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>The distance between BF16 numbers is 2 here. 257 is in the middle and rounds to 256 each time.</p><p class="ts-note">Read: <a href="#acc">Precision</a></p></div></article>
+<article class="q" id="q6" data-k="num" data-a="264" data-tol="0" data-u=""><div class="qh"><span class="qn">6</span><p>The same values go through an FP32 accumulator with one rounding to BF16. What is the result?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono"></span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>The accumulator has 263. The neighbors are 262 and 264. The value is in the middle, and 264 has the even last bit.</p><p class="ts-note">Read: <a href="#acc">Precision</a></p></div></article>
+<article class="q" id="q7" data-k="mc" data-a="3"><div class="qh"><span class="qn">7</span><p>You use BF16, ncclAvg, and 72 GPUs with Ring. What is the main numerical risk?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>Overflow</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>Different bits between ranks</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>NaN</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>All averages are too large by approximately 0.2%</span></button></div><div class="ans" hidden><b class="verdict"></b><p>1/72 is not exact in BF16. Each rank multiplies by the same rounded number, so the error is a bias.</p><p class="ts-note">Read: <a href="#avg">Average</a></p></div></article>
+<article class="q" id="q8" data-k="mc" data-a="0"><div class="qh"><span class="qn">8</span><p>One rank has NaN in its gradient norm. You reduce the norm with ncclMax. What do the ranks get?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>The largest finite norm</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>NaN</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>Zero</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>An error</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The GPU kernels use the rules of fmax. NaN is treated as missing data.</p><p class="ts-note">Read: <a href="#special">Special values</a></p></div></article>
+<article class="q" id="q9" data-k="mc" data-a="2"><div class="qh"><span class="qn">9</span><p>An H100 cluster has driver 560.35.03. Which setting makes AllReduce repeatable on one node and on many nodes?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>NCCL_RUNTIME_CONNECT=0</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>NCCL_ALGO=^NVLS</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>NCCL_NVLS_ENABLE=0</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>NCCL_PROTO=Simple</span></button></div><div class="ans" hidden><b class="verdict"></b><p>^NVLS keeps NVLSTree, which also uses the switch between nodes. NCCL_NVLS_ENABLE=0 removes all of them.</p><p class="ts-note">Read: <a href="#nvls">NVLS, trap 4</a></p></div></article>
+<article class="q" id="q10" data-k="num" data-a="3" data-tol="0" data-u="elements"><div class="qh"><span class="qn">10</span><p>An NVLS AllReduce has 1,000,001 BF16 elements. How many elements must you add to avoid the known issue?</p></div><form class="numf"><input type="text" inputmode="decimal" autocomplete="off" aria-label="Your answer"><span class="mono">elements</span><button type="submit" class="chip">Check</button><button type="button" class="chip show">Show answer</button></form><div class="ans" hidden><b class="verdict"></b><p>1,000,001 divided by 4 has the remainder 1. Three more elements give 1,000,004.</p><p class="ts-note">Read: <a href="#nvls">NVLS, trap 2</a></p></div></article>
+<article class="q" id="q11" data-k="mc" data-a="1"><div class="qh"><span class="qn">11</span><p>You add one small AllReduce in front of a large one, in the same group. The bits of the large one change. Is this a bug?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>Yes, the calls are independent</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>No, the group is part of the plan</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>Yes, but only with Ring</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>No, because small calls use random channels</span></button></div><div class="ans" hidden><b class="verdict"></b><p>The calls of a group share the channels. The small call moves the start of the large one, so elements enter different blocks.</p><p class="ts-note">Read: <a href="#plan">The plan</a></p></div></article>
+<article class="q" id="q12" data-k="mc" data-a="2"><div class="qh"><span class="qn">12</span><p>You set NCCL_ALGO=^NVLS. Your BF16 AllReduce used symmetric kernels before. What happens to the precision?</p></div><div class="opts" role="group" aria-label="Answers"><button type="button" class="opt" data-i="0"><b>A</b><span>It does not change</span></button><button type="button" class="opt" data-i="1"><b>B</b><span>It improves</span></button><button type="button" class="opt" data-i="2"><b>C</b><span>It can decrease, because the general kernels round at each step</span></button><button type="button" class="opt" data-i="3"><b>D</b><span>NCCL uses FP64</span></button></div><div class="ans" hidden><b class="verdict"></b><p>A nonempty NCCL_ALGO disables symmetric kernels. Ring and Tree round to BF16 after each addition.</p><p class="ts-note">Read: <a href="#sym">Symmetric kernels</a></p></div></article>
+</section>
+
+<section id="glossary">
+<div class="eyebrow"><b>17</b> · Words</div>
+<h2>Glossary</h2>
+<div class="tbl"><table><thead><tr><th>Word</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Accumulator</td><td>The register that holds the partial sum. It can have more bits than the input.</td></tr>
+<tr><td>Block</td><td>In Ring, one of the N parts of a pass. Each block has its own start rank.</td></tr>
+<tr><td>Bitwise equal</td><td>All bytes are the same. A small tolerance is not permitted.</td></tr>
+<tr><td>Channel</td><td>One part of the data with its own ring or tree. One CTA usually operates one channel.</td></tr>
+<tr><td>CTA</td><td>A group of GPU threads that operate together. CUDA also calls it a block.</td></tr>
+<tr><td>Fabric Manager</td><td>The NVIDIA service that configures the NVSwitches.</td></tr>
+<tr><td>Pass</td><td>One loop over N chunks. A long message needs more than one pass.</td></tr>
+<tr><td>Plan</td><td>All choices that set the order and the rounding of one collective.</td></tr>
+<tr><td>Round to nearest, ties to even</td><td>The usual rule. A value in the middle goes to the neighbor with an even last bit.</td></tr>
+<tr><td>SHARP</td><td>The NVIDIA technology that adds data in a switch, for InfiniBand and for NVLink.</td></tr>
+<tr><td>Significant bits</td><td>The precision of a number format, with the hidden first bit included.</td></tr>
+<tr><td>Symmetric window</td><td>Memory that all ranks register together, with the same offsets on each rank.</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="sources">
+<div class="eyebrow"><b>18</b> · Method</div>
+<h2>Sources and method</h2>
+<div class="prose"><p>The statements in this document have four different origins:</p></div>
+<ul class="plain">
+<li><b>Measured.</b> NCCL 2.32.7 with 8 ranks that share one RTX 4090. Each rank is a process. Four nodes were emulated with <code>NCCL_HOSTID</code> and TCP on one computer.</li>
+<li><b>From the source.</b> Symmetric kernels, NVLS, NVLSTree, CollNet, PAT, and FP8. The test system has no NVSwitch and no InfiniBand, so we did not measure these.</li>
+<li><b>From NVIDIA documents and issues.</b> The guarantees, the driver versions, and the known issue.</li>
+<li><b>Simulated.</b> The error chart. It adds random numbers in one chain on a CPU, with 40,000 elements for each point.</li>
+</ul>
+<div class="prose"><p>For repeatability, we ran the reference plan 20 times in one job and then restarted it three times. All results had the same bits. The input had random signs and a wide range of sizes, like gradients. Your percentages will be different with other data.</p></div>
+<ul class="plain refs">
+<li><b>NCCL</b> <a href="https://github.com/NVIDIA/nccl/blob/master/docs/userguide/source/usage/determinism.rst">Determinism of NCCL Reductions</a>, the user guide page with the guarantees and the driver table</li>
+<li><b>NCCL</b> <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/env.html">Environment variables</a> in the user guide</li>
+<li><b>NCCL</b> <a href="https://github.com/NVIDIA/nccl/issues/2360">Issue 2360</a>, NVLS on H800 changes with the communicator history. It also contains the GB200 test.</li>
+<li><b>Megatron</b> <a href="https://docs.nvidia.com/megatron/deterministic-training">Deterministic training</a>, the accepted values of <code>NCCL_ALGO</code></li>
+<li><b>Megatron</b> <a href="https://github.com/NVIDIA/Megatron-LM/issues/8138">Issue 8138</a>, the comparison of Ring and free selection on 32 B200 nodes</li>
+<li><b>Source</b> <code>src/device/all_reduce.h</code>, <code>reduce_kernel.h</code>, <code>src/device/symmetric/</code>, <code>src/channel.cc</code>, <code>src/enqueue/enqueue.cc</code>, <code>src/tuning/cost_model.cc</code></li>
+<li><b>PyTorch</b> <code>torch/csrc/distributed/c10d/nccl2/ProcessGroupNCCL.cpp</code>, the <code>^NVLS</code> guard</li>
+<li><b>Related</b> <a href="../nccl-algorithms-deep-dive/">NCCL Algorithms Deep Dive</a> and <a href="../gpu-network-engines-deep-dive/">GPU Network Engines Deep Dive</a></li>
+</ul>
+</section>
+<footer class="foot"><span>Written 2026-12-21 for NCCL 2.32.7.</span></footer>
+</main></div>
+<script>
+(function(){
+'use strict';
+var $=function(i){return document.getElementById(i)};
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;')}
+function out(el,items){el.innerHTML=items.map(function(o){return '<div class="o '+(o[3]||'')+'"><span class="k">'+o[0]+'</span><span class="v">'+o[1]+'</span><span class="r">'+o[2]+'</span></div>'}).join('')}
+function seg(el,opts,cur,cb){el.className='chips';opts.forEach(function(o){var b=document.createElement('button');b.type='button';b.className='chip';b.textContent=o[0];b.setAttribute('aria-pressed',String(o[1]===cur));b.onclick=function(){[].forEach.call(el.children,function(c){c.setAttribute('aria-pressed','false')});b.setAttribute('aria-pressed','true');cb(o[1])};el.appendChild(b)})}
+function bytes(b){var u=['B','KiB','MiB','GiB','TiB'],i=0;while(b>=1024&&i<4){b/=1024;i++}return (b>=100||b===Math.round(b)?Math.round(b):b.toFixed(1))+' '+u[i]}
+function sig(x){return x>=100?Math.round(x).toLocaleString('en-US'):x>=10?x.toFixed(1):x>=1?x.toFixed(2):x.toPrecision(2)}
+
+/* copy */
+document.querySelectorAll('.code .copy').forEach(function(b){b.onclick=function(){var t=b.closest('.code').querySelector('pre').textContent;navigator.clipboard.writeText(t).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1200)},function(){b.textContent='Select the text'})}});
+
+
+/* nav position */
+if('IntersectionObserver' in window){var links={};document.querySelectorAll('nav.index a').forEach(function(a){links[a.getAttribute('href').slice(1)]=a});
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){for(var k in links)links[k].classList.remove('on');links[e.target.id].classList.add('on')}})},{rootMargin:'-15% 0px -75% 0px'});
+document.querySelectorAll('main section[id]').forEach(function(s){io.observe(s)})}
+var col=['var(--s1)','var(--s2)','var(--s3)','var(--s4)'];
+var RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function ease(t){return t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2}
+function pop(k){var n=0;while(k){n+=k&1;k>>=1}return n}
+
+/* player: one clock and one button for each figure */
+function player(fig,dur,draw,still){var btn=fig.querySelector('.pbtn'),on=!RM,vis=false,t=RM?still:0,last=0,raf=0;
+function label(){btn.innerHTML=on?'<span aria-hidden="true">❚❚</span> Pause':'<span aria-hidden="true">▶</span> Play'}
+function tick(n){raf=0;if(!on||!vis)return;if(last)t=(t+Math.min(n-last,100))%dur;last=n;draw(t);raf=requestAnimationFrame(tick)}
+function go(){if(on&&vis&&!raf){last=0;raf=requestAnimationFrame(tick)}}
+btn.onclick=function(){on=!on;label();go()};label();draw(t);
+if('IntersectionObserver' in window)new IntersectionObserver(function(e){vis=e[e.length-1].isIntersecting;go()},{rootMargin:'80px'}).observe(fig);else{vis=true;go()}
+return {pause:function(){if(on){on=false;label()}},set:function(x){t=x}}}
+
+function along(p,f){var L=[0],i;for(i=1;i<p.length;i++)L[i]=L[i-1]+Math.hypot(p[i][0]-p[i-1][0],p[i][1]-p[i-1][1]);var d=f*L[L.length-1];for(i=1;i<p.length-1&&L[i]<d;i++);var g=L[i]-L[i-1]?(d-L[i-1])/(L[i]-L[i-1]):1;return [p[i-1][0]+(p[i][0]-p[i-1][0])*g,p[i-1][1]+(p[i][1]-p[i-1][1])*g]}
+function R(x,y,w,h,c,r){return '<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+(r==null?6:r)+'" class="'+c+'"/>'}
+function X(x,y,t,c,a){return '<text x="'+x+'" y="'+y+'" class="'+(c||'ti')+'"'+(a?' text-anchor="'+a+'"':'')+'>'+esc(t)+'</text>'}
+function M(x,y,t,c){return X(x,y,t,c,'middle')}
+function PL(p,c,m){return '<path d="M'+p.map(function(q){return q.join(',')}).join(' L')+'" class="'+c+'"'+(m?' marker-end="url(#'+m+')"':'')+'/>'}
+function tk(p,c,s){s=s||18;return '<rect x="'+(p[0]-s/2).toFixed(1)+'" y="'+(p[1]-s/2).toFixed(1)+'" width="'+s+'" height="'+s+'" rx="4" class="'+c+'" style="stroke:var(--ink);stroke-width:1.2"/>'}
+function cl(x){return Math.max(0,Math.min(1,x))}
+
+/* The order model. Checked bit by bit against NCCL 2.32.7. */
+var P={f32:{b:4,p:24,m:-126,n:'FP32',max:3.4028234663852886e38},f16:{b:2,p:11,m:-14,n:'FP16',max:65504},bf16:{b:2,p:8,m:-126,n:'BF16',max:3.3895313892515355e38}};
+function rne(x){var f=Math.floor(x),d=x-f;return d<.5?f:d>.5?f+1:f%2?f+1:f}
+function rnd(x,t){x=Math.fround(x);if(t==='f32'||!x||!isFinite(x))return x;var q=P[t],e=Math.max(Math.floor(Math.log2(Math.abs(x))),q.m),s=Math.pow(2,q.p-1-e),r=rne(x*s)/s;return Math.abs(r)>q.max?(r>0?Infinity:-Infinity):r}
+function up(a,b){return Math.ceil(a/b)}
+/* number of elements in each channel, for the first call of a launch */
+function layout(cnt,es,tpb,nch){var cell=up(up(32768,tpb),16)*16,epc=cell/es,cells=up(cnt*es,cell),tpc=up(Math.floor(cnt*es*tpb/nch),16)*16,cpc=Math.min(cells,up(tpc,cell*tpb)),lo=nch===1?cells:cpc,mid=Math.floor((cells-lo)/cpc),hi=(cells-lo)%cpc,L,i;
+if(nch<(lo?1:0)+mid+(hi?1:0)){mid=nch-2;cpc=Math.floor((cells-lo)/(mid+1));hi=cpc+(cells-lo)%(mid+1)}
+if(!hi&&mid){hi=cpc;mid--}L=[lo*epc];for(i=0;i<mid;i++)L.push(cpc*epc);if(hi)L.push(hi*epc);L[L.length-1]-=cells*epc-cnt;return L}
+/* ring segments: [first element, last element + 1, channel, pass, block] */
+function ringSegs(cnt,t,proto,nch,N){var es=P[t].b,big=(proto==='LL'?32768:2097152)/es,g=16/es,S=[],off=0;
+layout(cnt,es,proto==='LL'?8:2,nch).forEach(function(n,c){var e=0,p=0,b;while(e<n){var rem=n-e,ch=rem>=N*big?big:up(up(rem,N),g)*g;for(b=0;b<N;b++){var a=e+b*ch,z=Math.min(a+ch,n);if(a<z)S.push([off+a,off+z,c,p,b])}e+=N*big;p++}off+=n});return S}
+function ringOrder(b,N){var o=[],k;for(k=1;k<=N;k++)o.push((b+k)%N);return o}
+function fold(x,o,t,acc){var a=x[o[0]],s=[a];for(var k=1;k<o.length;k++){a=rnd(a+x[o[k]],acc||t);s.push(a)}return {s:s,r:rnd(a,t)}}
+/* END CORE */
+/* figure 1: ring AllReduce with values */
+(function(){var f=$('ringF'),svg=f.querySelector('svg'),cap=f.querySelector('.acap'),T=2300,was=-1,V=[1e8,1,-1e8,1],
+C=['<b>Start.</b> Each block has a different start GPU. Block 0 starts at GPU 1.','<b>First addition.</b> Each partial sum moves one GPU to the right. The 1 is lost if the partial sum is large.','<b>Second addition.</b> In some blocks, 1e8 and −1e8 cancel now.','<b>Last addition.</b> Block b ends at GPU b. This GPU is the only owner of the result.','<b>Copy.</b> The results move around the ring. No GPU adds in this part.','<b>End.</b> All GPUs have the same four results, and none is the exact sum.'];
+function t0(v){return Math.abs(v)===1e8?(v<0?'−1e8':'1e8'):String(v)}
+function cx(g){return 116+g*150}function cy(b){return 84+b*62}
+var S=[0,1,2,3].map(function(b){return fold(V,ringOrder(b,4),'f32').s});
+player(f,T*6,function(t){var s=Math.floor(t/T)%6,u=cl((t-s*T)/(T-900)),e=ease(u),h='',k='',g,b;if(s!==was){was=s;cap.innerHTML=C[s]}
+for(g=0;g<4;g++)h+=R(cx(g)-8,8,136,326,'frame',8)+M(cx(g)+60,28,'GPU '+g,'tb')+M(cx(g)+60,46,'has '+t0(V[g]),'ts');
+for(b=0;b<4;b++){h+=X(14,cy(b)+22,'Block '+b,'tb')+X(14,cy(b)+38,'exact: 2','ts');
+for(g=0;g<4;g++){var pos=(g-b-1+8)%4,c='cell',v=t0(V[g]),cur=Math.min(s,3),sub='own data';
+if(s<4){if(pos===cur&&(s===0||u>=1)){c='part2';v=t0(S[b][cur]);sub=cur===3?'result':'partial sum'}else if(pos<cur||(pos===cur-1&&u<1)){c='gone';v='';sub=''}}
+else{var d=(g-b+4)%4,got=s===5||d===0||u*3>=d;if(got){c='full2';v=t0(S[b][3]);sub='result'}else{c='gone';v='';sub=''}}
+h+=R(cx(g),cy(b),120,46,c,5)+(v?M(cx(g)+60,cy(b)+22,v,'cv')+M(cx(g)+60,cy(b)+38,sub,'ts'):'')}
+if(s>0&&s<4&&u<1){var from=(b+s)%4,x0=cx(from)+16,x=x0+150*e,val=t0(S[b][s-1]);function tok(x){return R(x.toFixed(1),cy(b)+8,88,30,'part2',5).replace('/>',' style="stroke:var(--ink);stroke-width:1.3"/>')+M(x+44,cy(b)+28,val,'cv')}
+if(from===3){if(e<.5)k+='<g opacity="'+(1-2*e).toFixed(2)+'">'+tok(x0+60*e)+'</g>';else k+='<g opacity="'+(2*e-1).toFixed(2)+'">'+tok(cx(0)+16-60*(1-e))+'</g>'}else k+=tok(x)}
+var done=s>3||(s===3&&u>=1);h+=done?R(730,cy(b),116,46,'acc',5)+M(788,cy(b)+22,'result '+t0(S[b][3]),'tb')+M(788,cy(b)+38,'error '+Math.abs(2-S[b][3]),'ts'):R(730,cy(b),116,46,'bx2',5)+M(788,cy(b)+28,'…','ts')}
+h+=k+X(14,358,'Order of block 0: GPU 1, 2, 3, 0.   Block 1: GPU 2, 3, 0, 1.   Block 2: GPU 3, 0, 1, 2.   Block 3: GPU 0, 1, 2, 3.','ts');svg.innerHTML=h},T*5.5)})();
+
+/* figure 2: rounding places */
+(function(){var f=$('roundF'),svg=f.querySelector('svg'),cap=f.querySelector('.acap'),D=9000,was=-1;
+function pt(x,y){return '<circle cx="'+x+'" cy="'+y+'" r="8" style="fill:var(--accent)"/>'}
+player(f,D,function(t){var u=cl(t/(D-2500)),h='',k=Math.floor(u*8+1e-6),g,x,n,i;
+var ph=k<4?0:k<8?1:2;if(ph!==was){was=ph;cap.innerHTML=['<b>The ring adds in sequence.</b> Each GPU rounds the partial sum to BF16 before it sends it.','<b>The other three have shorter paths.</b> A wide accumulator rounds only when it gives the result.','<b>All results are complete.</b> Compare the number of roundings on the right.'][ph]}
+function row(y,name,sub){return PL([[14,y+94],[846,y+94]],'rule')+X(14,y+34,name,'tb')+X(14,y+52,sub,'ts')}
+function cnt(y,n,s){return M(796,y+44,String(n),'cn2')+M(796,y+64,s||(n===1?'rounding':'roundings'),'ts')}
+h+=row(0,'Ring','BF16 on each hop');for(g=0;g<8;g++){x=190+g*72;if(g)h+=PL([[x-41,40],[x-23,40]],g<=k?'e a':'lk');h+=R(x-22,24,44,32,g<=k?'acc':'bx',5)+M(x,44,'G'+(g+1)%8)+(g&&g<=k?pt(x,68):'')}h+=cnt(0,Math.min(k,7));
+h+=row(98,'NVLS','one node');for(g=0;g<8;g++){x=190+g*46;h+=PL([[x,138],[x,150]],k>=2?'e a':'lk')+R(x-18,110,36,28,'bx',5)+M(x,128,'G'+g,'ti')}h+=R(172,150,358,28,k>=4?'dst':'bx2',5)+M(351,168,'NVSwitch, FP32 accumulator','ti')+(k>=4?PL([[530,164],[594,164]],'e a')+pt(606,164)+X(624,168,'BF16 result','ti'):'');n=k>=4?1:0;h+=cnt(98,n);
+h+=row(196,'NVLSTree','two nodes');for(g=0;g<8;g++){x=190+g*46+(g>3?28:0);h+=PL([[x,236],[x,248]],k>=2?'e a':'lk')+R(x-18,208,36,28,'bx',5)+M(x,226,'G'+g,'ti')}
+h+=R(172,248,174,28,k>=3?'dst':'bx2',5)+M(259,266,'switch, node 0','ti')+R(384,248,174,28,k>=3?'dst':'bx2',5)+M(471,266,'switch, node 1','ti')+(k>=3?pt(365,262)+pt(577,262):'')+(k>=6?PL([[587,262],[600,262]],'e a')+R(602,248,82,28,'acc',5)+M(643,266,'GPU adds','ti')+pt(700,262):'');h+=cnt(196,k>=6?3:k>=3?2:0);
+h+=row(294,'Symmetric','one node, no multicast');for(g=0;g<8;g++){x=190+g*46;h+=PL([[x,334],[x,346]],k>g?'e a':'lk')+R(x-18,306,36,28,k>g?'acc':'bx',5)+M(x,324,'G'+g,'ti')}h+=R(172,346,358,28,k>=1?'acc':'bx2',5)+M(351,364,'owner GPU, FP32 accumulator','ti')+(k>=8?PL([[530,360],[594,360]],'e a')+pt(606,360)+X(624,364,'BF16 result','ti'):'');h+=cnt(294,k>=8?1:0);
+svg.innerHTML=h},D-1000)})();
+
+/* figure 3: accumulator */
+(function(){var f=$('accF'),svg=f.querySelector('svg'),cap=f.querySelector('.acap'),T=1050,was='',V=[256,1,1,1,1,1,1,1],o=[0,1,2,3,4,5,6,7],A=fold(V,o,'bf16').s,B=fold(V,o,'bf16','f32');
+function x(v){return 170+(v-255)*62}
+player(f,T*12,function(t){var k=Math.min(8,Math.floor(t/T)),u=cl((t-k*T)/600),h='',i;if(k===8)u=1;
+var key=k===0?0:k<8?1:2;if(key!==was){was=key;cap.innerHTML=['<b>Start.</b> The partial sum is 256 in both rows.','<b>Add 1, seven times.</b> In the top row, each result rounds back to 256.','<b>End.</b> The top row lost all seven values. The bottom row rounded only one time.'][key]}
+[[74,'BF16 after each step','the grid has a distance of 2',2],[206,'FP32 accumulator','the grid is very fine here',1]].forEach(function(r,j){var y=r[0];h+=X(14,y-6,r[1].split(' ').slice(0,2).join(' '),'tb')+X(14,y+12,r[1].split(' ').slice(2).join(' '),'tb');h+=PL([[x(255.6),y],[x(265.4),y]],'e');
+for(i=256;i<=265;i++){var on=!(i%2);h+=(on||j)?PL([[x(i),y-(on?9:5)],[x(i),y+(on?9:5)]],'e'):'';if(on||j)h+=M(x(i),y+28,String(i),'ts')}
+h+=X(170,y+48,r[2],'ts');
+var n=Math.min(k,7),pv=j?B.s:A,a=n?pv[n-1]:256,w=n?V[n]:0,pos;
+if(j){pos=k===8?B.r:a+w*ease(u)}else pos=n&&k<8?(u<.5?a+w*ease(u*2):a+w*(1-ease(u*2-1))):a;
+h+='<circle cx="'+x(pos).toFixed(1)+'" cy="'+y+'" r="9" style="fill:'+(j?'var(--s2)':'var(--s1)')+';stroke:var(--paper);stroke-width:2"/>';
+if(k===8)h+=M(x(pos)+(j?0:70),y-20,j?'263 rounds to 264':'256, seven values lost','tb');else if(n)h+=M(x(pos)-(n===7?24:0),y-20,'+ 1','ti')});
+h+=PL([[x(263),24],[x(263),84]],'e w')+PL([[x(263),130],[x(263),218]],'e w')+M(x(263),16,'exact: 263','ti')+X(14,292,'Values added: '+Math.min(k,7)+' of 7','ti');svg.innerHTML=h},T*9)})();
+
+/* order explorer */
+(function(){var N=8,s={a:'ring',p:'Simple',c:2,t:'f32',v:0},BIG={f32:[1e8,16777216],f16:[32768,2048],bf16:[1e8,256]},G=[.00312,-.0418,.000071,.0269,-.00594,.0153,-.00088,.00127];
+function vals(){var b=BIG[s.t],r=s.v===0?[b[0],1,-b[0],1,0,0,0,0]:s.v===1?[b[1],1,1,1,1,1,1,1]:G;return r.map(function(q){return rnd(q,s.t)})}
+function n5(v){var a=Math.abs(v),r=!a?'0':a>=1e7?v.toExponential(3).replace('e+','e').replace(/\.?0+e/,'e'):a>=1?String(+v.toFixed(2)):String(+v.toPrecision(5));return r.replace('-','−')}
+function hex(v){var d=new DataView(new ArrayBuffer(4));d.setFloat32(0,v);var h=d.getUint32(0);if(s.t==='bf16')h=h>>>16;if(s.t==='f16'){var a=Math.abs(v),g=v<0||Object.is(v,-0)?32768:0;if(!a)h=g;else if(a<Math.pow(2,-14))h=g+a*Math.pow(2,24);else{var e=Math.floor(Math.log2(a));h=g+(e+15)*1024+(a/Math.pow(2,e)-1)*1024}}return '0x'+h.toString(16).toUpperCase().padStart(P[s.t].b*2,'0')}
+function go(){var bytesN=Math.pow(2,+$('xS').value),es=P[s.t].b,cnt=bytesN/es,el=Math.min(cnt-1,Math.floor(+$('xE').value/1000*cnt)),V=vals(),segs,ord,me=null,acc=s.t,h='',i;
+$('xSv').textContent=bytes(bytesN);$('xEv').textContent='index '+el.toLocaleString('en-US');
+if(s.a==='ring'){segs=ringSegs(cnt,s.t,s.p,s.c,N);segs.forEach(function(q){if(el>=q[0]&&el<q[1])me=q});ord=ringOrder(me[4],N)}
+else if(s.a==='tree'){ord=[7,6,5,4,3,2,1,0]}else{ord=[0,1,2,3,4,5,6,7];if(s.t!=='f32')acc='f32'}
+/* map */
+var used=0;if(me){used=segs[segs.length-1][2]+1;var W=700,x0=130;for(i=0;i<used;i++){var q=segs.filter(function(z){return z[2]===i}),a=q[0][0],b=q[q.length-1][1],y=8+i*32;h+=X(14,y+17,'Channel '+i,'tb');q.forEach(function(z){var x=x0+(z[0]-a)/(b-a)*W,w=(z[1]-z[0])/(b-a)*W,same=z[4]===me[4];h+='<rect x="'+(x+.5).toFixed(1)+'" y="'+y+'" width="'+Math.max(.6,w-1).toFixed(1)+'" height="24" rx="2" class="'+(same?'part2':'cell')+'"/>';if(w>17)h+=M((x+w/2).toFixed(1),y+16,String(z[4]),same?'tb':'ts')});
+if(i===me[2]){var mx=x0+(el-a)/(b-a)*W;h+='<rect x="'+(mx-1.5).toFixed(1)+'" y="'+(y-4)+'" width="3" height="32" style="fill:var(--ink)"/>'}}
+h+=X(130,8+used*32+12,'The numbers are blocks. Orange blocks have the same order as your element. The thick line is your element.','ts')}
+else h=R(14,14,832,54,'bx2',6)+M(430,46,s.a==='tree'?'All channels use the same chain on one node: from rank 7 down to rank 0.':'All elements use the same order: from rank 0 up to rank 7.','ti');
+$('xM').setAttribute('viewBox','0 0 860 '+(me?used*32+30:80));$('xM').innerHTML=h;
+/* additions */
+var F=fold(V,ord,s.t,acc);h='';ord.forEach(function(r,k){var x=14+k*104.5;h+=R(x,8,100,50,k?'cell':'part2',5)+M(x+50,26,'rank '+r,'ts')+M(x+50,46,(k?(V[r]<0?'− '+n5(-V[r]):'+ '+n5(V[r])):n5(V[r])),'tb');if(k){h+=PL([[x+50,58],[x+50,72]],'e a','ara');var lost=V[r]!==0&&F.s[k]===F.s[k-1];h+=R(x,74,100,30,lost?'cl':'acc',5)+M(x+50,93,n5(F.s[k]),'ti')+(lost?M(x+50,121,'value lost','ts'):'')}else h+=M(x+50,93,'partial sum:','ts')});$('xP').innerHTML=h;
+var ex=V.reduce(function(p,q){return p+q},0),near=rnd(ex,s.t),set={};
+if(s.a==='ring')for(i=0;i<N;i++){var r=fold(V,ringOrder(i,N),s.t).r;set[hex(r)]=n5(r)}else set[hex(F.r)]=n5(F.r);var ks=Object.keys(set);
+out($('xO'),[['Result',n5(F.r),hex(F.r),'acc'],['Exact sum',n5(ex),'nearest '+P[s.t].n+': '+n5(near)+' ('+hex(near)+')'],['Position',me?'block '+me[4]:'one order',me?'channel '+me[2]+', pass '+me[3]:'for all elements'],['Possible results',String(ks.length),ks.map(function(k){return set[k]}).join(', ')]]);
+var w=$('xW'),ok=F.r===near;w.className='simout '+(ok?'ok':'warn');w.innerHTML='<b>'+(ok?'This order gives the nearest possible result.':'This order does not give the nearest possible result.')+'</b> '+(ks.length>1?'A different block gives different bits for the same eight values.':s.a==='ring'?'For these values, all eight orders give the same bits.':s.a==='sym'?'The accumulator is FP32, and the result rounds one time to '+P[s.t].n+'. This row comes from the source and is not measured.':'All elements have this order on one node.');
+[].forEach.call($('xC').children,function(b){b.disabled=s.a!=='ring'})}
+seg($('xA'),[['Ring, Simple','rs'],['Ring, LL','rl'],['Tree, one node','tree'],['Symmetric, LL','sym']],'rs',function(v){s.a=v[0]==='r'?'ring':v;s.p=v==='rl'?'LL':'Simple';go()});
+seg($('xC'),[['1',1],['2',2],['4',4]],2,function(v){s.c=v;go()});
+seg($('xT'),[['FP32','f32'],['FP16','f16'],['BF16','bf16']],'f32',function(v){s.t=v;go()});
+seg($('xV'),[['Large, 1, −large, 1, 0 …',0],['Large and seven ones',1],['Small gradients',2]],0,function(v){s.v=v;go()});
+$('xS').oninput=$('xE').oninput=go;go()})();
+
+/* error chart */
+(function(){var svg=$('errS'),tip=$('errT'),box=$('errV'),A={2:.1805,4:.2694,8:.3674,16:.5044,32:.6887,64:.9716,128:1.3489,256:1.9006,512:2.6818,1024:3.7088},B={2:.1828,4:.2361,8:.3033,16:.4086,32:.5676,64:.7918,128:1.1173,256:10.9643,512:33.3423,1024:66.6681},C={2:.1805,4:.1691,8:.1669,16:.1659,32:.1654,64:.1662,128:.1655,256:.1653,512:.1648,1024:.1649};
+var L=[['Rounds each step, positive values',B,'var(--s1)','positive'],['Rounds each step, mixed signs',A,'var(--s2)','mixed signs'],['FP32 accumulator, mixed signs',C,'var(--s3)','FP32 accum.']],x0=64,x1=740,y0=16,y1=318,K=[1,2,3,4,5,6,7,8,9,10];
+function x(l){return x0+(l-1)/9*(x1-x0)}function y(v){return y1-(Math.log10(v)+1)/3*(y1-y0)}var h='';
+[.1,1,10,100].forEach(function(v){h+='<line x1="'+x0+'" x2="'+x1+'" y1="'+y(v)+'" y2="'+y(v)+'" class="grid"/>'+X(x0-8,y(v)+4,v+'%','','end')});
+K.forEach(function(l){h+=M(x(l),y1+20,String(Math.pow(2,l)))});h+=M((x0+x1)/2,y1+44,'Number of ranks N');
+L.forEach(function(g){h+='<path d="M'+K.map(function(l){return x(l).toFixed(1)+','+y(g[1][Math.pow(2,l)]).toFixed(1)}).join(' L')+'" fill="none" style="stroke:'+g[2]+';stroke-width:2;stroke-linejoin:round"/>'+X(x1+9,y(g[1][1024])+4,g[3],'dl')});
+h+='<line id="errX" y1="'+y0+'" y2="'+y1+'" class="cross" style="display:none"/><g id="errP"></g><rect x="'+x0+'" y="'+y0+'" width="'+(x1-x0)+'" height="'+(y1-y0)+'" fill="transparent" id="errH"/>';svg.innerHTML=h;
+function p2(v){return v.toFixed(2)+'%'}
+$('errL').innerHTML=L.map(function(g){return '<span><i style="border-color:'+g[2]+'"></i>'+g[0]+'</span>'}).join('');
+$('errD').innerHTML='<table><thead><tr><th>Ranks</th>'+L.map(function(g){return '<th>'+g[0]+'</th>'}).join('')+'</tr></thead><tbody>'+K.map(function(l){var n=Math.pow(2,l);return '<tr><td>'+n+'</td>'+L.map(function(g){return '<td>'+p2(g[1][n])+'</td>'}).join('')+'</tr>'}).join('')+'</tbody></table>';
+$('errH').onpointermove=function(e){var r=svg.getBoundingClientRect(),px=(e.clientX-r.left)*860/r.width,l=Math.max(1,Math.min(10,Math.round(1+(px-x0)/(x1-x0)*9))),n=Math.pow(2,l),q=$('errX');q.style.display='';q.setAttribute('x1',x(l));q.setAttribute('x2',x(l));
+$('errP').innerHTML=L.map(function(g){return '<circle cx="'+x(l)+'" cy="'+y(g[1][n])+'" r="4.5" style="fill:'+g[2]+';stroke:var(--paper);stroke-width:2"/>'}).join('');
+tip.style.display='block';tip.innerHTML='<div><b>'+n+' ranks</b></div>'+L.map(function(g){return '<div><span><i style="border-color:'+g[2]+'"></i>'+g[3]+'</span><b>'+p2(g[1][n])+'</b></div>'}).join('');place(tip,box,e)};
+$('errH').onpointerleave=function(){tip.style.display='none';$('errX').style.display='none';$('errP').innerHTML=''}})();
+function place(tip,box,e){var b=box.getBoundingClientRect(),w=tip.offsetWidth,x=e.clientX-b.left+16;if(x+w+8>b.width)x=Math.max(4,e.clientX-b.left-w-12);tip.style.left=x+'px';tip.style.top=(e.clientY-b.top+14)+'px'}
+
+/* bar chart */
+(function(){var svg=$('barS'),tip=$('barT'),box=$('barV'),D=[
+['No change: 20 repetitions, 3 restarts',0,'The same bits in each execution.'],
+['In-place, or offset of 3 elements',0,'Two tests. Ring does not use the address.'],
+['Simple to LL128',0,'One pass is sufficient for both.'],
+['Buffer 4 MiB to 1 MiB',0,'Each channel still needs one pass.'],
+['Three 32 KiB calls first, in one group',4.57,'The small calls move the start of the large call.'],
+['Count 1,048,576 to 1,000,000',16.3,'Only the first 1,000,000 elements are compared.'],
+['Two ranks exchange their data',19.21,'The same as an exchange of two GPUs.'],
+['Simple to LL',47.1,'The chunks are smaller.'],
+['2 channels to 1',47.02,'Each block becomes two times as large.'],
+['2 channels to 4',47.08,'Each block becomes two times as small.'],
+['Buffer 4 MiB to 256 KiB',47.08,'Each channel needs two passes.'],
+['New ring from NCCL_GRAPH_FILE',50.57,'The ring is 0 2 4 6 1 3 5 7.'],
+['Ring to Tree',54.33,'Tree on one node is one chain.']],x0=330,x1=790,h='',rh=33;
+function x(v){return x0+v/60*(x1-x0)}
+[0,20,40,60].forEach(function(v){h+='<line x1="'+x(v)+'" x2="'+x(v)+'" y1="10" y2="'+(16+D.length*rh)+'" class="grid"/>'+M(x(v),36+D.length*rh,v+'%')});
+D.forEach(function(d,i){var y=16+i*rh,w=x(d[1])-x0;h+=X(x0-12,y+16,d[0],'','end')+(w?'<path d="M'+x0+','+(y+3)+' h'+(w-4).toFixed(1)+' q4,0 4,4 v10 q0,4 -4,4 h-'+(w-4).toFixed(1)+' z" style="fill:var(--s2)"/>':'')+X(x(d[1])+8,y+17,(d[1]?d[1].toFixed(1):'0')+'%','dl')+'<rect x="0" y="'+y+'" width="860" height="'+rh+'" fill="transparent" data-i="'+i+'"/>'});
+svg.innerHTML=h;svg.onpointermove=function(e){var i=e.target.dataset&&e.target.dataset.i;if(i==null){tip.style.display='none';return}var d=D[i];tip.style.display='block';tip.style.maxWidth='280px';tip.innerHTML='<div><span>'+d[0]+'</span><b>'+d[1]+'%</b></div><p style="margin:4px 0 0">'+d[2]+'</p>';place(tip,box,e)};svg.onpointerleave=function(){tip.style.display='none'}})();
+
+/* puzzles */
+(function(){var K='nccl-numerics:quiz1',S={};try{S=JSON.parse(store(K)||'{}')||{}}catch(e){S={}}
+var qs=[].slice.call(document.querySelectorAll('.q'));
+function apply(q){var s=S[q.id],k=q.dataset.k,a=q.dataset.a;q.classList.remove('ok','no');q.querySelector('.ans').hidden=!s;
+if(k==='mc')q.querySelectorAll('.opt').forEach(function(o){o.disabled=!!s;o.classList.toggle('right',!!s&&o.dataset.i===a);o.classList.toggle('wrong',!!s&&!s.ok&&o.dataset.i===s.v)});
+else q.querySelectorAll('input,button').forEach(function(x){x.disabled=!!s});
+if(!s)return;q.classList.add(s.ok?'ok':'no');q.querySelector('.verdict').textContent=(s.ok?'✓ Correct.':'✗ Not correct.')+(k==='num'?' The answer is '+(+a).toLocaleString('en-US')+(q.dataset.u?' '+q.dataset.u:'')+'.':'')}
+function bar(){var d=0,o=0;qs.forEach(function(q){var s=S[q.id];if(s){d++;if(s.ok)o++}});$('qScore').textContent=o+' / 12';$('qDone').textContent='correct, '+d+' answered';$('qProg').value=d}
+function set(q,v,ok){S[q.id]={v:v,ok:ok};store(K,JSON.stringify(S));apply(q);bar()}
+qs.forEach(function(q){if(q.dataset.k==='mc')q.querySelectorAll('.opt').forEach(function(o){o.onclick=function(){set(q,o.dataset.i,o.dataset.i===q.dataset.a)}});
+else{var f=q.querySelector('form'),i=f.querySelector('input');i.oninput=function(){i.setCustomValidity('')};f.onsubmit=function(e){e.preventDefault();var v=parseFloat(i.value.replace(/,/g,''));if(isNaN(v)){i.setCustomValidity('Write a number.');i.reportValidity();return}set(q,i.value,Math.abs(v-+q.dataset.a)<=+q.dataset.tol+1e-9)};
+f.querySelector('.show').onclick=function(){set(q,'',false)};if(S[q.id])i.value=S[q.id].v}apply(q)});
+$('qNext').onclick=function(){var q=qs.filter(function(q){return !S[q.id]})[0];if(q)q.scrollIntoView({behavior:'smooth',block:'start'})};
+$('qReset').onclick=function(){var z=this;if(z.dataset.s!=='1'){z.dataset.s='1';z.textContent='Delete all answers?';setTimeout(function(){z.dataset.s='';z.textContent='Reset'},3000);return}z.dataset.s='';z.textContent='Reset';S={};store(K,'{}');qs.forEach(function(q){var i=q.querySelector('input');if(i)i.value='';apply(q)});bar()};bar()})();
+})();
+</script>
+</body></html>

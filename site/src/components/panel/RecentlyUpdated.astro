@@ -1,0 +1,10 @@
+---
+import { recentlyUpdated, postUrl } from '../../lib/posts';
+const posts = await recentlyUpdated(5);
+---
+<section class="panel-sec">
+  <h2 class="panel-h">Recently Updated</h2>
+  <ul class="panel-list">
+    {posts.map((p) => <li><a href={postUrl(p)}>{p.data.title}</a></li>)}
+  </ul>
+</section>

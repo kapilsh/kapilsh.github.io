@@ -1,0 +1,14 @@
+{
+  "title": "RDMA and IBGDA Deep Dive",
+  "kind": "Reference · GPU Networking",
+  "description": "GPU-to-GPU transfers between servers, from the PCIe bus to the GPU kernel: NIC hardware, WQE and doorbell bytes, ordering on GPU memory, performance models, GPU-initiated posting, CPU proxies, and AI patterns — plus a one-GPU software NIC lab, a glossary, and 50 puzzles.",
+  "tags": [
+    "RDMA",
+    "IBGDA",
+    "GPUDirect",
+    "NCCL",
+    "Networking"
+  ],
+  "date": "2026-12-13T22:28:35-05:00",
+  "updated": "2026-12-13T22:28:35-05:00"
+}

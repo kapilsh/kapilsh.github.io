@@ -1,0 +1,40 @@
+---
+import { render } from 'astro:content';
+import Base from '../../layouts/Base.astro';
+import Toc from '../../components/panel/Toc.astro';
+import ArticleHeader from '../../components/ArticleHeader.astro';
+import ArticleFooter from '../../components/ArticleFooter.astro';
+import Related from '../../components/Related.astro';
+import PrevNext from '../../components/PrevNext.astro';
+import { allPosts, related, neighbours, postUrl, tagUrl, categoryUrl, fmtDate, readingMinutes, updated } from '../../lib/posts';
+import 'katex/dist/katex.min.css';
+
+export async function getStaticPaths() {
+  return (await allPosts()).map((post) => ({ params: { slug: post.id }, props: { post } }));
+}
+const { post } = Astro.props;
+const d = post.data;
+const { Content, headings } = await render(post);
+const lastmod = updated(post);
+const more = await related(post);
+const { newer, older } = await neighbours(post);
+const link = (p?: typeof post) => p && { href: postUrl(p), title: p.data.title };
+---
+<Base title={d.title} description={d.description} crumbs={[{ label: d.title }]} ogType="article">
+  <Fragment slot="head">
+    <meta property="article:published_time" content={d.date.toISOString()} />
+    <meta property="article:modified_time" content={lastmod.toISOString()} />
+    {d.tags.map((t) => <meta property="article:tag" content={t} />)}
+  </Fragment>
+  <article class="post">
+    <ArticleHeader title={d.title} description={d.description} date={d.date} updated={d.last_modified_at} minutes={readingMinutes(post.body)} />
+    <Toc headings={headings} variant="inline" />
+    <div class="ks-prose"><Content /></div>
+    <ArticleFooter title={d.title} url={new URL(postUrl(post), Astro.site).href}
+      categories={d.categories.map((c) => ({ label: c, href: categoryUrl(c) }))}
+      tags={d.tags.map((t) => ({ label: t, href: tagUrl(t) }))} />
+  </article>
+  <Related items={more.map((p) => ({ href: postUrl(p), title: p.data.title, description: p.data.description, label: fmtDate(p.data.date) }))} />
+  <PrevNext prev={link(older)} next={link(newer)} />
+  <Fragment slot="panel"><Toc headings={headings} /></Fragment>
+</Base>
