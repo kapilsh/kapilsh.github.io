@@ -25,16 +25,20 @@ As I mentioned in the previous article, in kernel smoothing out-of-sample predic
 
 Local linear regression solves a weighted least squares problem at each out-of-sample point $x_0$, given by:
 
-\begin{equation}
+$$
+
 \mathbf{\min\limits_{\alpha(x_0), \beta(x_0)} \sum\limits_{i=1}^N} K_\lambda(x_0, x_i) ( y_i - \alpha(x_0) - \beta(x_0) x_i )^2
-\end{equation}
+\tag{1}
+$$
 
 
 which gives us $\hat \alpha(x_0)$ and $\hat \beta(x_0)$. The estimate $\hat y_0$ is then given by:
 
-\begin{equation}
+$$
+
 \mathbf{\hat y_0 = \hat \alpha(x_0) + \hat \beta(x_0) x_0}
-\end{equation}
+\tag{2}
+$$
 
 > **NOTE:** Even though we fit an entire linear model, we only use it to fit a single point $x_0$
 
@@ -49,9 +53,11 @@ Let,
 
 Then,
 
-\begin{equation}
+$$
+
 \mathbf{\hat y_0} = b(x_0)^\intercal (\mathbf{B}^\intercal\mathbf{W}\mathbf{B})^{-1} \mathbf{B}^\intercal \mathbf{W(x_0)} \mathbf{y}
-\end{equation}
+\tag{3}
+$$
 
 > The final estimate $\hat y_0$ is still linear in $y_i's$ since the weights do not depend on $y$ at all
 

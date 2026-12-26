@@ -100,9 +100,11 @@ plt.show()
 
 Linear regression coefficients $\beta$ are given by:
 
-\begin{equation}
+$$
+
 \beta = (\mathbf{X^\intercal} \mathbf{X})^{-1} \mathbf{X^\intercal} y
-\end{equation}
+\tag{1}
+$$
 
 Let's calculate $\mathbf{\beta}$ for $\mathbf{X}$ and $y$ we defined above.
 
@@ -121,9 +123,11 @@ $$\left[\begin{matrix}0.166666666666668\\1.5\end{matrix}\right]$$
 
 Since we now have $\beta$, we can calculate the estimated $y$ or $\hat y$.
 
-\begin{equation}
+$$
+
 \hat y = \mathbf{X} \beta = \mathbf{X} (\mathbf{X^\intercal} \mathbf{X})^{-1} \mathbf{X^\intercal} y
-\end{equation}
+\tag{2}
+$$
 
 
 ```python
@@ -247,9 +251,11 @@ $\mathbf{SST} = \mathbf{SSR} + \mathbf{SSE}$
 - $\mathbf{SSE}$ can be represented by the squared norm of $\epsilon$
 
 We can use [Pythagorean Theorem](https://en.wikipedia.org/wiki/Pythagorean_theorem) to check the above relationship i.e.
-\begin{equation}
+$$
+
 ||\kappa||^2 = ||\eta||^2 + ||\epsilon||^2
-\end{equation}
+\tag{3}
+$$
 
 ```python
 kappa.norm() ** 2  - eta.norm() ** 2 - res.norm() ** 2

@@ -212,7 +212,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             color: white;
             border-radius: 15px;
         }
-
         #rms-norm-visualizer-container .container {
             max-width: 100%;
             margin: 0 auto;
@@ -222,14 +221,12 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             backdrop-filter: blur(10px);
             overflow-x: auto;
         }
-
         #rms-norm-visualizer-container h1 {
             text-align: center;
             color: #64b5f6;
             margin-bottom: 30px;
             text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
         }
-
         #rms-norm-visualizer-container .controls {
             display: flex;
             gap: 15px;
@@ -238,20 +235,17 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             align-items: center;
             justify-content: center;
         }
-
         #rms-norm-visualizer-container .control-group {
             display: flex;
             flex-direction: column;
             align-items: center;
             gap: 5px;
         }
-
         #rms-norm-visualizer-container label {
             font-size: 12px;
             color: #b3e5fc;
             font-weight: bold;
         }
-
         #rms-norm-visualizer-container input,
         #rms-norm-visualizer-container button,
         #rms-norm-visualizer-container select {
@@ -264,13 +258,11 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             backdrop-filter: blur(5px);
             border: 1px solid rgba(100, 181, 246, 0.3);
         }
-
         #rms-norm-visualizer-container select option {
             background: rgba(0, 0, 0, 0.9);
             color: white;
             border: none;
         }
-
         #rms-norm-visualizer-container button {
             background: linear-gradient(45deg, #4fc3f7, #29b6f6);
             cursor: pointer;
@@ -278,19 +270,16 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             transition: all 0.3s ease;
             box-shadow: 0 4px 15px rgba(79, 195, 247, 0.3);
         }
-
         #rms-norm-visualizer-container button:hover {
             transform: translateY(-2px);
             box-shadow: 0 6px 20px rgba(79, 195, 247, 0.4);
         }
-
         #rms-norm-visualizer-container .visualization {
             display: flex;
             flex-direction: column;
             gap: 20px;
             margin-bottom: 25px;
         }
-
         #rms-norm-visualizer-container .tensor-display {
             background: rgba(0, 0, 0, 0.4);
             border-radius: 10px;
@@ -299,7 +288,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             min-width: 0;
             overflow: hidden;
         }
-
         #rms-norm-visualizer-container .tensor-title {
             font-size: 16px;
             font-weight: bold;
@@ -307,13 +295,11 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             color: #81c784;
             text-align: center;
         }
-
         #rms-norm-visualizer-container .tensor-grid {
             display: grid;
             gap: 3px;
             margin-bottom: 15px;
         }
-
         #rms-norm-visualizer-container .tensor-cell {
             background: rgba(255, 255, 255, 0.1);
             border: 1px solid rgba(255, 255, 255, 0.2);
@@ -329,7 +315,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             word-break: break-all;
             overflow: hidden;
         }
-
         @media (max-width: 768px) {
             #rms-norm-visualizer-container .tensor-cell {
                 padding: 4px;
@@ -337,28 +322,23 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
                 min-height: 16px;
             }
         }
-
         #rms-norm-visualizer-container .tensor-cell.processing {
             background: rgba(255, 193, 7, 0.6);
             border-color: #ffc107;
             animation: pulse 1s infinite;
         }
-
         #rms-norm-visualizer-container .tensor-cell.processed {
             background: rgba(76, 175, 80, 0.6);
             border-color: #4caf50;
         }
-
         #rms-norm-visualizer-container .tensor-cell.current-row {
             border-color: #ff9800;
             background: rgba(255, 152, 0, 0.3);
         }
-
         @keyframes pulse {
             0%, 100% { opacity: 0.6; }
             50% { opacity: 1; }
         }
-
         #rms-norm-visualizer-container .steps-display {
             background: rgba(0, 0, 0, 0.4);
             border-radius: 10px;
@@ -367,7 +347,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             min-width: 0;
             overflow: hidden;
         }
-
         #rms-norm-visualizer-container .step {
             margin-bottom: 15px;
             padding: 15px;
@@ -375,18 +354,15 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             border-radius: 8px;
             border-left: 4px solid #64b5f6;
         }
-
         #rms-norm-visualizer-container .step-title {
             font-weight: bold;
             color: #64b5f6;
             margin-bottom: 8px;
         }
-
         #rms-norm-visualizer-container .step-content {
             font-size: 13px;
             line-height: 1.4;
         }
-
         #rms-norm-visualizer-container .formula {
             background: rgba(0, 0, 0, 0.3);
             padding: 10px;
@@ -395,7 +371,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             margin: 8px 0;
             border: 1px solid rgba(100, 181, 246, 0.3);
         }
-
         #rms-norm-visualizer-container .block-info {
             display: flex;
             justify-content: space-between;
@@ -404,7 +379,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             font-size: 12px;
             color: #b3e5fc;
         }
-
         #rms-norm-visualizer-container .progress-bar {
             width: 100%;
             height: 6px;
@@ -413,47 +387,40 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             overflow: hidden;
             margin: 10px 0;
         }
-
         #rms-norm-visualizer-container .progress-fill {
             height: 100%;
             background: linear-gradient(45deg, #4fc3f7, #29b6f6);
             width: 0%;
             transition: width 0.3s ease;
         }
-
         #rms-norm-visualizer-container .stats {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
             gap: 10px;
             margin-top: 15px;
         }
-
         #rms-norm-visualizer-container .stat {
             background: rgba(0, 0, 0, 0.3);
             padding: 10px;
             border-radius: 5px;
             text-align: center;
         }
-
         #rms-norm-visualizer-container .stat-label {
             font-size: 11px;
             color: #b3e5fc;
             margin-bottom: 5px;
         }
-
         #rms-norm-visualizer-container .stat-value {
             font-size: 14px;
             font-weight: bold;
             color: #81c784;
         }
-
         #rms-norm-visualizer-container .row-label {
             font-size: 10px;
             color: #b3e5fc;
             margin-bottom: 5px;
             text-align: left;
         }
-
         #rms-norm-visualizer-container .calculations-display {
             background: rgba(0, 0, 0, 0.4);
             border-radius: 10px;
@@ -462,7 +429,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             min-width: 0;
             overflow: hidden;
         }
-
         #rms-norm-visualizer-container .calculations-title {
             font-size: 16px;
             font-weight: bold;
@@ -470,13 +436,11 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             color: #ffb74d;
             text-align: center;
         }
-
         #rms-norm-visualizer-container .calculations-table {
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 15px;
         }
-
         #rms-norm-visualizer-container .calculations-table th,
         #rms-norm-visualizer-container .calculations-table td {
             padding: 8px 12px;
@@ -484,32 +448,26 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
             border: 1px solid rgba(255, 255, 255, 0.2);
             font-size: 11px;
         }
-
         #rms-norm-visualizer-container .calculations-table th {
             background: rgba(255, 183, 77, 0.3);
             color: #ffb74d;
             font-weight: bold;
         }
-
         #rms-norm-visualizer-container .calculations-table td {
             background: rgba(255, 255, 255, 0.05);
         }
-
         #rms-norm-visualizer-container .calculations-table .current-processing {
             background: rgba(255, 193, 7, 0.6);
             border-color: #ffc107;
             animation: pulse 1s infinite;
         }
-
         #rms-norm-visualizer-container .calculations-table .completed {
             background: rgba(76, 175, 80, 0.6);
             border-color: #4caf50;
         }
     </style>
-
     <div class="container">
         <h1>🚀 RMS Normalization Triton Kernel Visualization</h1>
-
         <div class="controls">
             <div class="control-group">
                 <label>Rows (Batch Size)</label>
@@ -519,7 +477,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
                     <option value="4">4</option>
                 </select>
             </div>
-
             <div class="control-group">
                 <label>Feature Dimension</label>
                 <select id="featureDim">
@@ -528,24 +485,20 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
                     <option value="8" selected>8</option>
                 </select>
             </div>
-
             <div class="control-group">
                 <label>Block Size</label>
                 <select id="blockSize">
                     <!-- Options will be dynamically generated -->
                 </select>
             </div>
-
             <div class="control-group">
                 <label>Epsilon</label>
                 <input type="number" id="epsilon" value="1e-6" step="1e-7" min="1e-10">
             </div>
-
             <button onclick="generateRandomInput()">🎲 Random Input</button>
             <button onclick="runVisualization()">▶️ Run Kernel</button>
             <button onclick="reset()">🔄 Reset</button>
         </div>
-
         <div class="visualization">
             <div class="tensor-display">
                 <div class="tensor-title">Input Tensor</div>
@@ -555,7 +508,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
                     <span>Block Range: <span id="blockRange">-</span></span>
                 </div>
             </div>
-
             <div class="calculations-display">
                 <div class="calculations-title">Per-Row Calculations</div>
                 <table class="calculations-table">
@@ -578,7 +530,6 @@ Explore how RMS Normalization works in Triton kernels with this interactive visu
                     <span>Epsilon = <span id="currentEpsilon">1e-6</span></span>
                 </div>
             </div>
-
             <div class="tensor-display">
                 <div class="tensor-title">Output Tensor</div>
                 <div id="outputTensor" class="tensor-grid"></div>

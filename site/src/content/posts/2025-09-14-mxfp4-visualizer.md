@@ -197,7 +197,6 @@ Explore how MXFP4 quantization behaves across different scenarios:
             <button type="button" class="btn btn-outline-primary chart-nav-btn" id="btn-table">Value Table</button>
         </div>
     </div>
-
     <!-- Mapping View -->
     <div id="view-mapping" class="chart-view">
         <div class="mb-4">
@@ -210,7 +209,6 @@ Explore how MXFP4 quantization behaves across different scenarios:
                 <canvas id="mappingChart"></canvas>
             </div>
         </div>
-
         <div class="mb-4">
             <h4>Quantization Error</h4>
             <p class="text-muted small">
@@ -222,7 +220,6 @@ Explore how MXFP4 quantization behaves across different scenarios:
             </div>
         </div>
     </div>
-
     <!-- Distribution View -->
     <div id="view-distribution" class="chart-view" style="display: none;">
         <h4>Value Distribution (Simulated Neural Network Weights)</h4>
@@ -233,7 +230,6 @@ Explore how MXFP4 quantization behaves across different scenarios:
         <div style="height: 500px;">
             <canvas id="distributionChart"></canvas>
         </div>
-
         <div class="mt-4 text-muted small">
             <p><strong>Key Observations:</strong></p>
             <ul>
@@ -244,7 +240,6 @@ Explore how MXFP4 quantization behaves across different scenarios:
             </ul>
         </div>
     </div>
-
     <!-- Table View -->
     <div id="view-table" class="chart-view" style="display: none;">
         <h4>Complete MXFP4 Value Table</h4>
@@ -269,34 +264,28 @@ Try the interactive visualizer below to understand how MXFP4 quantization works:
     margin: 20px 0;
     padding: 0;
 }
-
 #mxfp4-visualizer-embed * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
 }
-
 #mxfp4-visualizer-embed .visualizer-container {
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
     border-radius: 15px;
     padding: 20px;
     color: white;
 }
-
 #mxfp4-visualizer-embed .visualizer-inner {
     background: white;
     border-radius: 10px;
     padding: 20px;
     color: #333;
 }
-
 /* Add more scoped styles here... */
 </style>
-
 <div class="visualizer-container">
     <div class="visualizer-inner">
         <h3 style="text-align: center; margin-bottom: 20px; color: #667eea;">🔬 MXFP4 Quantization Visualizer</h3>
-        
         <!-- Simplified version of the visualizer for embedding -->
         <div style="display: flex; flex-direction: column; gap: 20px; margin-bottom: 20px;">
             <div style="background: #4CAF50; padding: 15px; border-radius: 8px; color: white;">
@@ -308,7 +297,6 @@ Try the interactive visualizer below to understand how MXFP4 quantization works:
                     <input type="number" id="embed-val3" value="4.0" style="padding: 8px; border: none; border-radius: 4px; text-align: center; background: #E8F5E8; color: #333;" step="0.1">
                 </div>
             </div>
-            
             <div style="background: #2196F3; padding: 15px; border-radius: 8px; color: white;">
                 <h4>MXFP4 Output</h4>
                 <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin: 10px 0;">
@@ -322,13 +310,11 @@ Try the interactive visualizer below to understand how MXFP4 quantization works:
                 </div>
             </div>
         </div>
-        
         <div style="text-align: center; margin-top: 15px;">
             <a href="/mxfp4/" style="background: #9C27B0; color: white; padding: 12px 24px; border-radius: 6px; text-decoration: none; font-weight: bold;">🚀 Open Full Visualizer</a>
         </div>
     </div>
 </div>
-
 <script src="/assets/js/mxfp4-embed.js"></script>
 </div>
 

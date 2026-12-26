@@ -6,7 +6,9 @@
     "dev": "astro dev",
     "build": "astro build",
     "preview": "astro preview",
-    "check:urls": "node scripts/check-urls.mjs"
+    "check:urls": "node scripts/check-urls.mjs",
+    "check:links": "node scripts/check-links.mjs",
+    "check": "npm run check:urls -- --strict && npm run check:links"
   },
   "dependencies": {
     "@astrojs/mdx": "^4.3.14",
@@ -16,7 +18,7 @@
     "@fontsource-variable/source-sans-3": "^5.3.2",
     "astro": "^5.18.2",
     "hast-util-from-html": "^2.1.0",
-    "katex": "^0.19.1",
+    "katex": "^0.16.47",
     "linkedom": "^0.18.9",
     "lucide-static": "^0.469.0",
     "postcss": "^8.5.35",

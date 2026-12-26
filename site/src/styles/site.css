@@ -156,6 +156,30 @@ a.post-nav-btn:hover { border-color: var(--accent); }
 .ks-prose .embed-video { position: relative; aspect-ratio: 16 / 9; margin: 1.6em 0; border-radius: 12px; overflow: hidden; background: #000; }
 .ks-prose .embed-video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .ks-prose iframe { max-width: 100%; }
+/* Hand-written HTML widgets in posts (visualizers, diagrams) were sized for
+   desktop. Like tables and code, each scrolls inside its own box when it's
+   wider than the column, instead of widening the page on phones. */
+.ks-prose > div:not(.code-block):not(.embed-video):not(.callout),
+.ks-prose > section, .ks-prose > figure { max-width: 100%; overflow-x: auto; }
+
+/* Bootstrap compatibility for legacy post widgets. Chirpy shipped Bootstrap and
+   a few hand-written visualizers (MXFP4 charts, Hopper GEMM pipeline) use its
+   classes, some from JS. Only the classes actually used, in site tokens, and
+   only inside posts — artifacts bring their own CSS. */
+.ks-prose .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 14px;
+  font: 600 .88rem/1.3 var(--sans); border-radius: 8px; border: 1px solid var(--line); background: var(--paper);
+  color: var(--ink2); cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.ks-prose .btn:hover { border-color: var(--accent); color: var(--accent); }
+.ks-prose .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.ks-prose .btn-primary:hover { color: #fff; filter: brightness(1.08); }
+.ks-prose .btn-outline-primary { background: transparent; border-color: var(--accent); color: var(--accent); }
+.ks-prose .btn-outline-primary:hover { background: var(--accent-soft); }
+.ks-prose .btn-group { display: inline-flex; flex-wrap: wrap; }
+.ks-prose .btn-group > .btn { border-radius: 0; margin-left: -1px; }
+.ks-prose .btn-group > .btn:first-child { border-radius: 8px 0 0 8px; margin-left: 0; }
+.ks-prose .btn-group > .btn:last-child { border-radius: 0 8px 8px 0; }
+.ks-prose .mb-3 { margin-bottom: 1rem; } .ks-prose .mb-4 { margin-bottom: 1.5rem; } .ks-prose .mt-4 { margin-top: 1.5rem; }
+.ks-prose .text-muted { color: var(--mute); } .ks-prose .small, .ks-prose small { font-size: .875em; }
 
 /* code blocks (rehype-code-blocks + Shiki dual theme) */
 .code-block { margin: 1.5em 0; border: 1px solid var(--line2); border-radius: 12px; background: var(--code-bg); overflow: hidden; }

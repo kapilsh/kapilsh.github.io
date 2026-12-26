@@ -133,11 +133,9 @@ I have uploaded the assembly to gists for detailed comparison:
       The following gist contains the SASS assembly output for both Triton and PyTorch kernels for reference.
     </p>
   </div>
-
   <div class="gist-wrapper" style="background-color: white; padding: 20px; border-radius: 8px; max-height: 600px; overflow-y: auto; border: 1px solid #cbd5e1;">
     <script src="https://gist.github.com/kapilsh/e05eb60eda61c3c43d4a131b34ad29dc.js"></script>
   </div>
-
   <div style="margin-top: 16px; padding: 12px; background-color: rgba(255, 255, 255, 0.7); border-radius: 6px;">
     <strong style="color: #0369a1;">📁 Files in the gist:</strong>
     <ul style="margin: 8px 0 0 0; color: #374151;">

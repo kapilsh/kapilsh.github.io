@@ -207,43 +207,35 @@ The flag value that is exchanged is a step counter or epoch, and the receiver co
 
 <svg class="nccl-fig" viewBox="0 0 680 470" role="img" xmlns="http://www.w3.org/2000/svg"><title>LL128 flag polling across four NVLink-connected GPUs</title><desc>Four GPUs at the corners of an NVLink fabric, joined by matching right-angled connectors. Each holds a receive buffer of four data words plus a flag word. One GPU stores a 128-byte line directly into a peer's receive buffer over NVLink; the peer spins on its own local flag word and treats the preceding data as valid once the flag matches.</desc>
 <defs><marker id="nccl-arrow-4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M2 1L8 5L2 9" fill="none" stroke="var(--n-coral)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
-
 <path d="M180 160V200H258" fill="none" stroke="var(--n-line)" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M500 160V200H422" fill="none" stroke="var(--n-line)" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M180 300V260H258" fill="none" stroke="var(--n-line)" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
 <path d="M500 300V260H422" fill="none" stroke="var(--n-line)" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>
-
 <rect x="260" y="180" width="160" height="100" rx="12" fill="none" stroke="var(--n-line)" stroke-width="0.5" stroke-dasharray="4 4"/>
 <text class="th" x="340" y="218" text-anchor="middle" dominant-baseline="central">NVLink</text>
 <text class="ts" x="340" y="238" text-anchor="middle" dominant-baseline="central">peer-mapped stores</text>
-
 <rect class="box" x="40" y="50" width="190" height="110" rx="12" stroke-width="0.5"/>
 <text class="th" x="135" y="72" text-anchor="middle" dominant-baseline="central">GPU 0</text>
 <g class="c-teal"><rect x="71" y="100" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="97" y="100" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="123" y="100" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="149" y="100" width="24" height="24" rx="4" stroke-width="0.5"/></g>
 <g class="c-amber"><rect x="175" y="100" width="24" height="24" rx="4" stroke-width="0.5"/></g>
 <text class="ts" x="135" y="142" text-anchor="middle" dominant-baseline="central">stores into peer buffer</text>
-
 <rect class="box" x="450" y="50" width="190" height="110" rx="12" stroke-width="0.5"/>
 <text class="th" x="545" y="72" text-anchor="middle" dominant-baseline="central">GPU 1</text>
 <g class="c-teal"><rect x="481" y="100" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="507" y="100" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="533" y="100" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="559" y="100" width="24" height="24" rx="4" stroke-width="0.5"/></g>
 <g class="c-amber"><rect x="585" y="100" width="24" height="24" rx="4" stroke-width="1.5"/></g>
 <text class="ts" x="545" y="142" text-anchor="middle" dominant-baseline="central">↻ flag hit → data valid</text>
-
 <rect class="box" x="40" y="300" width="190" height="110" rx="12" stroke-width="0.5"/>
 <text class="th" x="135" y="322" text-anchor="middle" dominant-baseline="central">GPU 2</text>
 <g class="c-teal"><rect x="71" y="350" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="97" y="350" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="123" y="350" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="149" y="350" width="24" height="24" rx="4" stroke-width="0.5"/></g>
 <g class="c-amber"><rect x="175" y="350" width="24" height="24" rx="4" stroke-width="0.5"/></g>
 <text class="ts" x="135" y="392" text-anchor="middle" dominant-baseline="central">↻ spins on flag word</text>
-
 <rect class="box" x="450" y="300" width="190" height="110" rx="12" stroke-width="0.5"/>
 <text class="th" x="545" y="322" text-anchor="middle" dominant-baseline="central">GPU 3</text>
 <g class="c-teal"><rect x="481" y="350" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="507" y="350" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="533" y="350" width="24" height="24" rx="4" stroke-width="0.5"/><rect x="559" y="350" width="24" height="24" rx="4" stroke-width="0.5"/></g>
 <g class="c-amber"><rect x="585" y="350" width="24" height="24" rx="4" stroke-width="0.5"/></g>
 <text class="ts" x="545" y="392" text-anchor="middle" dominant-baseline="central">↻ spins on flag word</text>
-
 <text class="ts" x="340" y="90" text-anchor="middle">remote store, one 128B line</text>
 <line x1="232" y1="112" x2="446" y2="112" stroke="var(--n-coral)" stroke-width="1.5" marker-end="url(#nccl-arrow-4)"/>
-
 <text class="ts" x="340" y="442" text-anchor="middle">the flag rides in the same line as the data it guards — the poll never leaves local memory</text>
 </svg>
 

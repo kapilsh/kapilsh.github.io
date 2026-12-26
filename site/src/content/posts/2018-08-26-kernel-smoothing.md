@@ -83,9 +83,11 @@ show(p)
 
 [**Gaussian Kernel**](https://en.wikipedia.org/wiki/Radial_basis_function_kernel) or **Radial Basis Function Kernel** is a very popular kernel used in various machine learning techniques. The kernel is given by:
 
-\begin{equation}
+$$
+
 \mathbf{K(x, x_0)} = exp( - \dfrac{||x - x_0||^2}{2 h^2})
-\end{equation}
+\tag{1}
+$$
 
 $$h$$ is a free parameter also called the `bandwidth` parameter. It determines the width of the kernel.
 
@@ -108,9 +110,11 @@ As part of the procedure, we use the kernel function and the `bandwidth` $$h$$ t
 
 The final estimator is given by:
 
-\begin{equation}
+$$
+
 \mathbf{\hat f(x_0)} = \mathbf{\hat y_i} = \dfrac{\sum_{i=1}^{N} K_h(x_0, x_i) y_i}{\sum_{i=1}^{N} K_h(x_0, x_i)}
-\end{equation}
+\tag{2}
+$$
 
 where $$\mathbf{K_h}$$ represents kernel with a specific `bandwidth` $$h$$.
 

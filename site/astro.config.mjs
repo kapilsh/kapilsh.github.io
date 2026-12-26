@@ -17,7 +17,12 @@ export default defineConfig({
   build: { format: 'directory' },
   markdown: {
     remarkPlugins: [remarkMath, remarkCallouts],
-    rehypePlugins: [rehypeKatex, rehypeCodeBlocks],
+    rehypePlugins: [
+      // `\\` inside a display `equation` is ignored by KaTeX — and was by MathJax on
+      // the old site too (see gram-schmidt-procedure), so that one check is muted.
+      [rehypeKatex, { strict: (code) => (code === 'newLineInDisplayMode' ? 'ignore' : 'warn') }],
+      rehypeCodeBlocks,
+    ],
     shikiConfig: {
       themes: { light: 'github-light', dark: 'github-dark' },
       defaultColor: false,

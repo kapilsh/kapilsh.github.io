@@ -97,27 +97,35 @@ Before we jump to Ridge and Lasso regression, let's fit a least squares model to
 
 We know that the linear regression fit is given by:
 
-\begin{equation}
+$$
+
 \hat y = \mathbf{X} \beta = \mathbf{X} (\mathbf{X^\intercal} \mathbf{X})^{-1} \mathbf{X^\intercal} y
-\end{equation}
+\tag{1}
+$$
 
 The variance-covariance matrix for least squares parameters is given by
 
-\begin{equation}
+$$
+
 Var(\hat \beta) = (\mathbf{X^\intercal} \mathbf{X})^{-1} \sigma^2
-\end{equation}
+\tag{2}
+$$
 
 where $\sigma$ is the population standard deviation of $y_i$. We can estimate $\sigma^{2}$ by:
 
-\begin{equation}
+$$
+
 \hat \sigma^2 = \dfrac{1}{N - p -1} \sum\limits_{i=1}^N (y_i - \hat y_i)^2
-\end{equation}
+\tag{3}
+$$
 
 Finally, we can calculate the z-score as:
 
-\begin{equation}
+$$
+
 Z_{\beta_i} = \dfrac{\hat \beta_i - 0}{\hat \sigma_{\beta_i}}
-\end{equation}
+\tag{4}
+$$
 
 ```python
 y_data = prostate_data["lpsa"]
@@ -205,9 +213,11 @@ Ridge regression imposes an $L_2$ `norm` based penalty on the sizes of coefficie
 
 Our new regression coefficients are given by:
 
-\begin{equation}
-\hat \beta^{ridge} = \mathbf{argmin}_{\beta} \Bigg \\{ \sum _{i = 1}^N (y_i - \beta_0 - \sum _{j = 1}^p x _{ij} \beta_j )^2 + \lambda \sum _{j = 1}^p \beta _j^2 \Bigg \\}
-\end{equation}
+$$
+
+\hat \beta^{ridge} = \mathbf{argmin}_{\beta} \Bigg \{ \sum _{i = 1}^N (y_i - \beta_0 - \sum _{j = 1}^p x _{ij} \beta_j )^2 + \lambda \sum _{j = 1}^p \beta _j^2 \Bigg \}
+\tag{5}
+$$
 
 > Inputs need to be standardized to bring Ridge coefficients to equivalent scale
 
@@ -216,9 +226,11 @@ Notice that $\beta_0$ is left out of the penalty term since that will make the i
 Therefore, we need to re-parameterize the model such that effective $y_i$ are given by $y_i - \bar y$, where $\bar y$ is given by $\dfrac{\sum _i^N y_i}{N}$. After re-parameterization, $X$ has $p$ columns instead of $p+1$ and no constant term. Now, we can rewrite our Ridge coefficients in matrix form as:
 
 
-\begin{equation}
+$$
+
 \hat \beta^{ridge} = (\mathbf{X}^\intercal \mathbf{X} + \lambda \mathbf{I})^{-1}\mathbf{X}^\intercal y
-\end{equation}
+\tag{6}
+$$
 
 Next, let's analyze the effect of $\lambda$ on shrinkage of Ridge regression coefficients. It's easy to notice to that $\lambda = 0$ should just lead to least squares coefficients.
 
@@ -267,9 +279,11 @@ show(p)
 
 We can formulate the Ridge regression solution alternatively as:
 
-\begin{equation}
-\hat \beta^{ridge} = \mathbf{argmin}_{\beta} \Bigg \\{ \sum _{i = 1}^N (y_i - \beta_0 - \sum _{j = 1}^p x _{ij} \beta_j )^2 \Bigg \\} \hspace{1cm} s.t. \sum _{j = 1}^p \beta _j^2 <= t
-\end{equation}
+$$
+
+\hat \beta^{ridge} = \mathbf{argmin}_{\beta} \Bigg \{ \sum _{i = 1}^N (y_i - \beta_0 - \sum _{j = 1}^p x _{ij} \beta_j )^2 \Bigg \} \hspace{1cm} s.t. \sum _{j = 1}^p \beta _j^2 <= t
+\tag{7}
+$$
 
 where there is a one-to-one correspondence betwee $\lambda$ and $t$.
 
@@ -335,15 +349,19 @@ show(p)
 
 Lasso regression imposes an $L_1$ penalty to the regression coefficient compared to the $L_2$ penalty in case of Ridge. Hence, the coefficient formulation changes slightly to:
 
-\begin{equation}
-\hat \beta^{lasso} = \mathbf{argmin}_{\beta} \Bigg \\{ \sum _{i = 1}^N (y_i - \beta_0 - \sum _{j = 1}^p x _{ij} \beta_j )^2 + \lambda \sum _{j = 1}^p |\beta _j| \Bigg \\}
-\end{equation}
+$$
+
+\hat \beta^{lasso} = \mathbf{argmin}_{\beta} \Bigg \{ \sum _{i = 1}^N (y_i - \beta_0 - \sum _{j = 1}^p x _{ij} \beta_j )^2 + \lambda \sum _{j = 1}^p |\beta _j| \Bigg \}
+\tag{8}
+$$
 
 or alternatively:
 
-\begin{equation}
-\hat \beta^{lasso} = \mathbf{argmin}_{\beta} \Bigg \\{ \sum _{i = 1}^N (y_i - \beta_0 - \sum _{j = 1}^p x _{ij} \beta_j )^2 \Bigg \\} \hspace{1cm} s.t. \sum _{j = 1}^p |\beta _j| <= t
-\end{equation}
+$$
+
+\hat \beta^{lasso} = \mathbf{argmin}_{\beta} \Bigg \{ \sum _{i = 1}^N (y_i - \beta_0 - \sum _{j = 1}^p x _{ij} \beta_j )^2 \Bigg \} \hspace{1cm} s.t. \sum _{j = 1}^p |\beta _j| <= t
+\tag{9}
+$$
 
 Let's look at the shrinkage of coefficients for a range of $\lambda's$:
 

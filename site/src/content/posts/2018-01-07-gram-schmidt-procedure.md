@@ -17,28 +17,36 @@ Linear Model with number of inputs (p) such $p > 1$ is called multiple regressio
 
 The least square estimate and residuals are:
 
-\begin{equation}
+$$
+
 \hat \beta = \dfrac{\sum_{n=1}^{N} x_i y_i}{\sum_{n=1}^{N} x_i^2 }
-\end{equation}
+\tag{1}
+$$
 
 and
 
-\begin{equation}
+$$
+
 r_i = y_i - x_i \hat \beta
-\end{equation}
+\tag{2}
+$$
 
 In convenient vector notation, we let $\mathbf{y} = (y_1, ..., y_N)^\intercal$, $\mathbf{x} = (x_1, ..., x_N)^\intercal$ and define:
 
-\begin{equation}
+$$
+
 \langle \mathbf{x}, \mathbf{y} \rangle = \sum_{n=1}^{N} x_i y_i = \mathbf{x}^\intercal \mathbf{y}
-\end{equation}
+\tag{3}
+$$
 
 Hence, we can write the parameters in terms of inner product of x and y.
 
-\begin{equation}
+$$
+
 \hat \beta = \dfrac{\langle \mathbf{x}, \mathbf{y} \rangle}{\langle \mathbf{x}, \mathbf{x} \rangle};
 \mathbf{r} = \mathbf{y} - \mathbf{x} \hat \beta
-\end{equation}
+\tag{4}
+$$
 
 
 > The inner product notation generalizes the linear regression to different metric spaces, as well as to probability spaces.
@@ -48,9 +56,11 @@ If the inputs $\mathbf{x_1}, \mathbf{x_2}, ..., \mathbf{x_p}$ are orthogonal, i.
 
 Now if we have an intercept and a single input $\mathbf{x}$, we can find that
 
-\begin{equation}
+$$
+
 \hat \beta_1 = \dfrac{\langle \mathbf{x} - \bar x \mathbb{1}, \mathbf{y} \rangle}{\langle \mathbf{x} - \bar x \mathbb{1}, \mathbf{x} - \bar x \mathbb{1} \rangle}
-\end{equation}
+\tag{5}
+$$
 
 where $\bar x = \sum_{n=1}^{N} x_i / N$ and $\mathbb{1} = \mathbf{x}_0$, the vector of N ones.
 
@@ -71,21 +81,27 @@ This process also generalizes to $p$ points and is called **Gram - Schmidt Proce
 
 > - For all $\mathbf{x_j}$ s.t. $j$ in $\{1, 2, 3, ..., p\}$ for $p$ inputs, regress $\mathbf{x_j}$ on the residuals after $j_th$ step, where the coefficients $\hat \gamma_{lj}$ are:
 
-\begin{equation}
+$$
+
 \hat \gamma_{lj} = \dfrac{\langle \mathbf{z_l}, \mathbf{x_j} \rangle}{\langle \mathbf{z_l}, \mathbf{z_l} \rangle}
-\end{equation}
+\tag{6}
+$$
 
 > and residuals at each step are:
 
-\begin{equation}
+$$
+
 \mathbf{z_j} = \mathbf{x_j} - \sum_{k=0}^{j-1} \hat \gamma_{kj}\mathbf{z_k}
-\end{equation}
+\tag{7}
+$$
 
 > - Finally, we can calculate $\hat \beta_p$ as:
 
-\begin{equation}
+$$
+
 \hat \beta_p = \dfrac{\langle \mathbf{z_p}, \mathbf{y} \rangle}{\langle \mathbf{z_p}, \mathbf{z_p} \rangle}
-\end{equation}
+\tag{8}
+$$
 
 Let us test this procedure with $p = 2$.
 
@@ -169,28 +185,34 @@ As we can see that both $\beta_1$ and $\beta_2$ match the regression coefficient
 
 We can represent the transformations on $\mathbf{Z}$ more generally as:
 
-\begin{equation}
+$$
+
 \mathbf{X} = \mathbf{Z} \mathbf{\Gamma}
-\end{equation}
+\tag{9}
+$$
 
 where $\mathbf{z_j}$ are the columns of $\mathbf{Z}$ and $\mathbf{Gamma}$ is an upper trangular matrix with the coefficients $\gamma_{lj}$.
 
 For $p=2$ case, we have:
 
-\begin{equation}
+$$
+
 \mathbf{\Gamma} =
 \begin{bmatrix}
-1 & \hat \gamma_{01} & \hat \gamma_{02} \\
-0 & 1 & \hat \gamma_{12} \\
+1 & \hat \gamma_{01} & \hat \gamma_{02} \
+0 & 1 & \hat \gamma_{12} \
 0 & 0 & 1
 \end{bmatrix}
-\end{equation}
+\tag{10}
+$$
 
 This is similar to **QR Decomposition**. We can do a scaled QR-decomposition as:
 
-\begin{equation}
+$$
+
 \mathbf{X} = \mathbf{Z} \mathbf{D^{-1}} \mathbf{D} \mathbf{\Gamma} = \mathbf{Q} \mathbf{R}
-\end{equation}
+\tag{11}
+$$
 
 where,
 
@@ -199,25 +221,29 @@ $\mathbf{Q^\intercal} = \mathbf{Q^{-1}}$
 
 From here, we can calculate $\hat \beta$:
 
-\begin{equation}
-\hat \beta = (\mathbf{X^\intercal} \mathbf{X})^{-1} \mathbf{X^\intercal} y \\\
-= (\mathbf{(QR)^\intercal} \mathbf{QR})^{-1} \mathbf{(QR)^\intercal} y \\\
-= (\mathbf{R^\intercal} \mathbf{Q^\intercal} \mathbf{Q} \mathbf{R})^{-1} \mathbf{R^\intercal} \mathbf{Q^\intercal} y \\\
-= (\mathbf{R^\intercal} \mathbf{I} \mathbf{R})^{-1} \mathbf{R^\intercal} \mathbf{Q^\intercal} y \\\
-= (\mathbf{R^\intercal} \mathbf{R})^{-1} \mathbf{R^\intercal} \mathbf{Q^\intercal} y \\\
-= \mathbf{R^{-1}} (\mathbf{R^\intercal})^{-1} \mathbf{R^\intercal} \mathbf{Q^\intercal} y \\\
-= \mathbf{R^{-1}}  \mathbf{Q^\intercal} y \\\
-\end{equation}
+$$
+\begin{gathered}
+\hat \beta = (\mathbf{X^\intercal} \mathbf{X})^{-1} \mathbf{X^\intercal} y \\
+= (\mathbf{(QR)^\intercal} \mathbf{QR})^{-1} \mathbf{(QR)^\intercal} y \\
+= (\mathbf{R^\intercal} \mathbf{Q^\intercal} \mathbf{Q} \mathbf{R})^{-1} \mathbf{R^\intercal} \mathbf{Q^\intercal} y \\
+= (\mathbf{R^\intercal} \mathbf{I} \mathbf{R})^{-1} \mathbf{R^\intercal} \mathbf{Q^\intercal} y \\
+= (\mathbf{R^\intercal} \mathbf{R})^{-1} \mathbf{R^\intercal} \mathbf{Q^\intercal} y \\
+= \mathbf{R^{-1}} (\mathbf{R^\intercal})^{-1} \mathbf{R^\intercal} \mathbf{Q^\intercal} y \\
+= \mathbf{R^{-1}}  \mathbf{Q^\intercal} y \\
+\end{gathered}\tag{12}
+$$
 
 
 and:
 
 
-\begin{equation}
-\hat {\mathbf{y}} = \mathbf{X} \hat \beta \\\
-= \mathbf{Q} \mathbf{R} \mathbf{R^{-1}} \mathbf{Q^\intercal} y \\\
-= \mathbf{Q} \mathbf{Q^\intercal} y \\\
-\end{equation}
+$$
+\begin{gathered}
+\hat {\mathbf{y}} = \mathbf{X} \hat \beta \\
+= \mathbf{Q} \mathbf{R} \mathbf{R^{-1}} \mathbf{Q^\intercal} y \\
+= \mathbf{Q} \mathbf{Q^\intercal} y \\
+\end{gathered}\tag{13}
+$$
 
 
 
