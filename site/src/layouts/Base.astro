@@ -20,6 +20,9 @@ const { title, description = SITE.description, crumbs = [], panel = true, wide =
 const canonical = new URL(canonicalPath ?? Astro.url.pathname, Astro.site);
 const fullTitle = title === SITE.title ? `${SITE.title} — ${SITE.tagline}` : `${title} | ${SITE.title}`;
 const path = canonicalPath ?? Astro.url.pathname;
+// Google Analytics 4 — same property the Jekyll site (Chirpy) and the old
+// claude-artifacts site reported to. Production builds only.
+const GA_ID = 'G-PXLMMX5QRS';
 ---
 <!doctype html>
 <html lang="en">
@@ -44,6 +47,17 @@ const path = canonicalPath ?? Astro.url.pathname;
     <meta name="theme-color" content="#f6f4ee" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
     <slot name="head" />
+    {import.meta.env.PROD && (
+      <>
+        <script is:inline async src={`https://www.googletagmanager.com/gtag/js?id=${GA_ID}`}></script>
+        <script is:inline define:vars={{ GA_ID }}>
+          window.dataLayer = window.dataLayer || [];
+          function gtag() { dataLayer.push(arguments); }
+          gtag('js', new Date());
+          gtag('config', GA_ID);
+        </script>
+      </>
+    )}
   </head>
   <body {...bodyAttrs} class:list={[bodyAttrs.class, { 'has-panel': panel && !wide }]}>
     <Fragment set:html={SPRITE} />
