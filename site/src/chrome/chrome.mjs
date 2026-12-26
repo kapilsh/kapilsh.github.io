@@ -23,14 +23,16 @@ export const NAV = [
   { href: '/about/', label: 'About', icon: 'about' },
 ];
 
-// Standalone apps: separate GitHub Pages project sites under the same domain.
+// Standalone apps: separate GitHub Pages project sites under the same domain,
+// so they are not part of this build. Full URLs on purpose (as the old Jekyll
+// sidebar did): root-relative ones would 404 in local dev/preview builds.
 // (AI Artifacts, formerly a separate app too, now lives in this repo — see NAV.)
 export const APPS = [
-  { href: '/shardlock/', label: 'Shardlock', icon: 'shardlock' },
-  { href: '/perfessor/', label: 'Perfessor', icon: 'perfessor' },
-  { href: '/cuda-quiz/', label: 'CUDA Quiz', icon: 'cuda' },
-  { href: '/nano-shards/', label: 'Nano Shards', icon: 'nano' },
-  { href: '/memory_viz/', label: 'Memory Viz', icon: 'memory' },
+  { href: 'https://www.kapilsharma.dev/shardlock/', label: 'Shardlock', icon: 'shardlock' },
+  { href: 'https://www.kapilsharma.dev/perfessor/', label: 'Perfessor', icon: 'perfessor' },
+  { href: 'https://www.kapilsharma.dev/cuda-quiz/', label: 'CUDA Quiz', icon: 'cuda' },
+  { href: 'https://www.kapilsharma.dev/nano-shards/', label: 'Nano Shards', icon: 'nano' },
+  { href: 'https://www.kapilsharma.dev/memory_viz/', label: 'Memory Viz', icon: 'memory' },
 ];
 
 export const SOCIAL = [

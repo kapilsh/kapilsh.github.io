@@ -1,5 +1,8 @@
 ---
 import Base from '../layouts/Base.astro';
+import { allPosts } from '../lib/posts';
+// Real post slugs, so the page only ever suggests a post that exists.
+const slugs = (await allPosts()).map((p) => p.id);
 ---
 <Base title="Page not found" crumbs={[{ label: '404' }]}>
   <div class="notfound">
@@ -7,12 +10,13 @@ import Base from '../layouts/Base.astro';
     <h1 class="page-h">Page not found</h1>
     <p id="nf-msg" class="page-lede">That page doesn’t exist (any more). Try the search above, or head back to the <a href="/">post list</a>.</p>
   </div>
-  <script is:inline>
-    // Old links sometimes drop the /posts/ prefix or keep a date; suggest the likely post.
+  <script is:inline define:vars={{ slugs }}>
+    // Old links sometimes drop the /posts/ prefix or keep the date (e.g.
+    // /2025-09-18-triton-kernels-softmax.html). Suggest the post only if it exists.
     (function () {
-      var slug = location.pathname.replace(/\/+$/, '').split('/').pop().replace(/\.html$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '');
-      if (!slug || location.pathname.indexOf('/posts/' + slug) === 0) return;
-      var a = document.createElement('a'); a.href = '/posts/' + encodeURIComponent(slug) + '/'; a.textContent = a.pathname;
+      var name = location.pathname.replace(/\/+$/, '').split('/').pop().replace(/\.html$/, '').replace(/^\d{4}-\d{2}-\d{2}-/, '');
+      if (!name || slugs.indexOf(name) < 0) return;
+      var a = document.createElement('a'); a.href = '/posts/' + name + '/'; a.textContent = a.pathname;
       var p = document.getElementById('nf-msg'); p.textContent = 'That page doesn’t exist. Were you looking for '; p.appendChild(a); p.append('? Otherwise try the search above.');
     })();
   </script>
