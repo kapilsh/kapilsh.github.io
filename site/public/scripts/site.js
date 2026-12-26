@@ -21,6 +21,24 @@
   syncSwitch();
   media.addEventListener && media.addEventListener('change', function () { document.dispatchEvent(new CustomEvent('themechange', { detail: effective() })); });
 
+  // ── side panel toggle ────────────────────────────────────────────────
+  function syncPanel() {
+    var hidden = root.getAttribute('data-panel') === 'hidden';
+    document.querySelectorAll('[data-panel-toggle]').forEach(function (b) {
+      b.setAttribute('aria-pressed', String(hidden));
+      var l = hidden ? 'Show side panel' : 'Hide side panel';
+      b.setAttribute('aria-label', l); b.setAttribute('title', l);
+    });
+  }
+  function togglePanel() {
+    var hide = root.getAttribute('data-panel') !== 'hidden';
+    if (hide) root.setAttribute('data-panel', 'hidden'); else root.removeAttribute('data-panel');
+    store('ks:panel', hide ? 'hidden' : null);
+    syncPanel();
+    dispatchEvent(new Event('resize')); // artifact figures re-fit to the new width
+  }
+  syncPanel();
+
   // ── drawer ───────────────────────────────────────────────────────────
   var scrim = document.querySelector('.ks-scrim');
   function drawer(open) {
@@ -34,6 +52,7 @@
     var b;
     if ((b = t.closest('[data-theme-set]'))) return setMode(b.dataset.themeSet);
     if (t.closest('[data-theme-cycle]')) return setMode(effective() === 'dark' ? 'light' : 'dark');
+    if (t.closest('[data-panel-toggle]')) return togglePanel();
     if (t.closest('[data-drawer-open]')) return drawer(true);
     if (t.closest('[data-drawer-close]')) return drawer(false);
     if (t.closest('[data-back-top]')) return scrollTo({ top: 0, behavior: 'smooth' });

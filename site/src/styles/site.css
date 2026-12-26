@@ -52,6 +52,11 @@ a.ks-tag:hover { color: var(--accent); border-color: var(--accent); background: 
 .toc-inline li a { display: block; padding: 4px 0; color: var(--ink2); text-decoration: none; font-size: .95rem; }
 .toc-inline li.d3 a { padding-left: 16px; color: var(--mute); }
 @media (max-width: 1199px) { .toc-inline { display: block; } }
+/* Reader hid the side panel: content takes the full width (artifacts widen;
+   posts keep their reading measure) and Contents moves inline at the top. */
+:root[data-panel="hidden"] .layout:not(.no-panel) { grid-template-columns: minmax(0, 1fr); }
+:root[data-panel="hidden"] .ks-panel { display: none; }
+:root[data-panel="hidden"] .toc-inline { display: block; }
 
 /* ── home ──────────────────────────────────────────────────────────────── */
 .post-list { display: grid; gap: 18px; }

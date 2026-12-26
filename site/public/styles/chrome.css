@@ -92,6 +92,15 @@
   :root:not([data-theme="light"]) .ks-theme-quick .ks-ico:last-child { display: inline-block; }
 }
 
+/* side-panel toggle: only on pages with a panel, only where the panel shows */
+.ks-panel-toggle { width: 38px; height: 38px; flex: none; display: none; place-items: center; border-radius: 10px;
+  border: 1px solid transparent; background: transparent; color: var(--ink2); cursor: pointer; }
+.ks-panel-toggle:hover { background: var(--paper); border-color: var(--line2); color: var(--ink); }
+.ks-panel-toggle .ks-ico:last-child { display: none; }
+:root[data-panel="hidden"] .ks-panel-toggle .ks-ico:first-child { display: none; }
+:root[data-panel="hidden"] .ks-panel-toggle .ks-ico:last-child { display: inline-block; }
+@media (min-width: 1200px) { body.has-panel .ks-panel-toggle { display: grid; } }
+
 /* ── search ────────────────────────────────────────────────────────────── */
 .ks-search { position: relative; flex: none; }
 .ks-search-box { display: flex; align-items: center; gap: 8px; width: 270px; height: 38px; padding: 0 10px 0 13px;

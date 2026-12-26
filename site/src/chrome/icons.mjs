@@ -21,6 +21,7 @@ export const ICONS = {
   calendar: lucide(L.CalendarDays), folder: lucide(L.Folder), pin: lucide(L.Pin), clock: lucide(L.Clock3),
   rss: lucide(L.Rss), link: lucide(L.Link), copy: lucide(L.Copy), check: lucide(L.Check), tag: lucide(L.Tag),
   left: lucide(L.ArrowLeft), right: lucide(L.ArrowRight), external: lucide(L.ArrowUpRight),
+  panelClose: lucide(L.PanelRightClose), panelOpen: lucide(L.PanelRightOpen),
   github: brand(siGithub), x: brand(siX), linkedin: brand(siLinkedin),
 };
 

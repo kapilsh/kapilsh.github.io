@@ -85,6 +85,7 @@ export function topbarHtml(crumbs = []) {
     `<label class="ks-search-box">${ICONS.search}<input type="search" id="ks-search-input" placeholder="Search…" autocomplete="off" spellcheck="false" aria-label="Search posts and artifacts" aria-controls="ks-search-results"><kbd>/</kbd></label>` +
     `<div class="ks-search-results" id="ks-search-results" role="listbox" hidden></div>` +
     `</div>` +
+    `<button type="button" class="ks-panel-toggle" data-panel-toggle aria-controls="ks-panel" aria-pressed="false" aria-label="Hide side panel" title="Hide side panel">${ICONS.panelClose}${ICONS.panelOpen}</button>` +
     `<button type="button" class="ks-icon-btn ks-theme-quick" data-theme-cycle aria-label="Toggle colour theme" title="Toggle colour theme">${ICONS.sun}${ICONS.moon}</button>` +
     `</div></header>`;
 }

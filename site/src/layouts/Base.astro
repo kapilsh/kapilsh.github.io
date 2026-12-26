@@ -45,7 +45,7 @@ const path = canonicalPath ?? Astro.url.pathname;
     <meta name="theme-color" content="#121417" media="(prefers-color-scheme: dark)" />
     <slot name="head" />
   </head>
-  <body {...bodyAttrs}>
+  <body {...bodyAttrs} class:list={[bodyAttrs.class, { 'has-panel': panel && !wide }]}>
     <Fragment set:html={SPRITE} />
     <Fragment set:html={sidebarHtml(path)} />
     <div class="ks-main">
@@ -55,7 +55,7 @@ const path = canonicalPath ?? Astro.url.pathname;
           <slot />
         </main>
         {panel && !wide && (
-          <aside class="ks-panel" aria-label="Sidebar panel">
+          <aside class="ks-panel" id="ks-panel" aria-label="Side panel">
             <RecentlyUpdated />
             <TrendingTags />
             <slot name="panel" />
